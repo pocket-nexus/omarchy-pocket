@@ -29,6 +29,7 @@ import { bytesResponse, jsonResponse, readJson, SERVICE_FACTORIES, ServiceHost, 
 import { createXService } from "../vendor/pocket-hub/tools/companion/services/x.ts";
 import { createSpotifyService, signedInBefore } from "./spotify.ts";
 import { createLodyProvider } from "../vendor/pocket-lody/service/provider.ts";
+import { ANDROID, androidCommand } from "./android.ts";
 import type { Media } from "./protocol.ts";
 import { encodeImageEntry } from "../vendor/pocketjs/framework/compiler/pak.ts";
 import { IMG_FLAG_LINEAR, PSM } from "../vendor/pocketjs/contracts/spec/spec.ts";
@@ -152,9 +153,13 @@ export class AppNet {
     SERVICE_FACTORIES.appstore = () => createAppStoreService(home, () => this.callers.clear());
     // Spotify: omarchy-pocket-spotify's pairing sign-in, internal API and speaker
     SERVICE_FACTORIES.spotify = (context) => createSpotifyService(context, { onMedia: (media) => this.onMedia(media) });
-    // Pocket Lody's bridge to a Lody workspace (vendor/pocket-lody/service): the lody
-    // CLI on this device, a bridge on another computer, or sample data
-    SERVICE_FACTORIES.lody = (context) => createLodyProvider(context) as ServiceProvider;
+    // Pocket Lody's bridge to a Lody workspace (vendor/pocket-lody/service):
+    // persistent live Loro CRDT sync on this device, CLI fallback, remote bridge, or sample data
+    SERVICE_FACTORIES.lody = (context) =>
+      createLodyProvider({
+        ...context,
+        ...(ANDROID ? { openLogin: (url: string) => androidCommand({ command: "web-login", url }) } : {}),
+      }) as ServiceProvider;
     this.services = new ServiceHost({ storeDir, log: (line) => log(line) });
     // signed in to Spotify before: its speaker comes up with the daemon, for a phone to find
     if (signedInBefore(storeDir)) void this.services.command("spotify", ["status"]).catch(() => {});

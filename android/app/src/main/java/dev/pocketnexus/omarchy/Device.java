@@ -282,6 +282,9 @@ final class Device {
                 case "open":
                     open(new Intent(Intent.ACTION_VIEW, Uri.parse(c.getString("url"))));
                     break;
+                case "web-login":
+                    WebLoginActivity.open(context, c.getString("url"));
+                    break;
                 default:
                     Log.w(MainActivity.TAG, "unknown command " + text);
             }
