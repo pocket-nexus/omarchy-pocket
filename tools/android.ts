@@ -410,6 +410,7 @@ async function release() {
   await daemon();
   await shell();
   await applets([]);
+  await lody();
   await apk();
   // an earlier release's root, byte for byte, or one built now
   const rootAt = process.argv.indexOf("--root");

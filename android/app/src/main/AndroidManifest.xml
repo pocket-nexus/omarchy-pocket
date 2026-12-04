@@ -53,6 +53,15 @@
             android:excludeFromRecents="true"
             android:noHistory="true" />
 
+        <!-- In-app WebView for signing in to services (e.g. Lody) directly on the handheld -->
+        <activity
+            android:name=".WebLoginActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".LinuxService"
             android:exported="false"

@@ -74,7 +74,8 @@ export type AndroidCommand =
   | { command: "mute"; muted: boolean | "toggle" }
   | { command: "brightness"; percent: number }
   | { command: "settings"; panel: "wifi" | "bluetooth" | "sound" | "display" | "battery" | "internet" }
-  | { command: "open"; url: string };
+  | { command: "open"; url: string }
+  | { command: "web-login"; url: string };
 
 let sequence = 0;
 /** Hands the app a command: one file, renamed into place once written. */
