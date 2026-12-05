@@ -2,8 +2,8 @@
 // "agent" (one running Omarchy's default coding agent, `omarchy-agent
 // --inline --pick`) or one of the shell's applets. The Apps list opens these, and
 // `omarchy-shell pocket.window open <name>` does over SSH;
-// `omarchy-shell pocket.window app <path.pocket> [title] [aux]` opens a
-// package in a window, as its Apps row does; `slow <factor>` stretches the
+// `omarchy-shell pocket.window app <path.pkb> [title] [aux]` opens a
+// bundle in a window, as its Apps row does; `slow <factor>` stretches the
 // window transitions to watch or film them.
 import { applets, appletById, openApplet } from "./applets/applet.ts";
 import "./applets/activity.tsx";
@@ -32,7 +32,7 @@ function openPackageNamed(name: string) {
   void request<{ id: string; name: string; applet?: string; aux?: boolean; appletSurface?: boolean; pad?: boolean; hover?: boolean }[]>({ method: "apps" }).then((apps) => {
     const app = apps.find((a) => {
       const id = a.id.toLowerCase();
-      return id === wanted || id === `${wanted}.pocket` || a.name.toLowerCase() === wanted;
+      return id === wanted || id === `${wanted}.pkb` || a.name.toLowerCase() === wanted;
     });
     if (app?.applet) openPackage(app.applet, app.name, app.aux === true, app.appletSurface === true, { pad: app.pad === true, hover: app.hover === true });
   });
@@ -52,12 +52,12 @@ serve("pocket.window", {
   slow: (factor) => (setSlowMotion(Number(factor) || 1), "ok"),
   /** ends the package window numbered as `list` numbers it: `closeapp <id>` */
   closeapp: (id) => (closePackage(Number(id)), "ok"),
-  /** a package in a window: `app <path.pocket> [title] [aux|applet]` */
+  /** a bundle in a window: `app <path.pkb> [title] [aux|applet]` */
   app: (path, title, aux) => {
     // a package opened again starts over: `pocket-applet run` after a build
     const running = find((w) => w.kind === "app" && w.path === path);
     if (running?.kind === "app") closePackage(running.app);
-    openPackage(path ?? "", title || (path ?? "").split("/").pop()!.replace(/\.pocket$/, ""), aux === "aux" || aux === "applet", aux === "applet");
+    openPackage(path ?? "", title || (path ?? "").split("/").pop()!.replace(/\.pkb$/, ""), aux === "aux" || aux === "applet", aux === "applet");
     return "ok";
   },
 });

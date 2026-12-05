@@ -24,7 +24,7 @@ import { after } from "@pocketjs/framework/clock";
 import {
   connectSavedNetwork, disconnectNetwork, forgetNetwork, joinNetwork, openWifiSettings, savedSlotOf, scanNetworks, setWifiEnabled,
   wifiCanDisconnect, wifiHasSettings, wifiHost, wifiStatus, type WifiStatus,
-} from "@pocketjs/framework/wifi";
+} from "../wifi.ts";
 import { request } from "../bridge.ts";
 import type { AudioDevice, AudioPanel, BluetoothPanel, PowerPanel, ProxyPanel, TailscalePanel } from "../../../daemon/protocol.ts";
 import { C } from "../classes.ts";

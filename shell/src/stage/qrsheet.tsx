@@ -6,7 +6,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { animate, jump } from "@pocketjs/framework/animation";
 import { Text, View, type NodeMirror } from "@pocketjs/framework/components";
-import { encodeQr } from "../../../vendor/pocketjs/tools/pocket-link/qr.ts";
+import { encodeQr } from "../qr.ts";
 import { color } from "../theme.ts";
 import { SHEET_H, SHEET_W } from "./geometry.ts";
 

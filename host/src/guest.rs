@@ -383,11 +383,11 @@ mod tests {
     #[test]
     fn a_package_under_the_root_goes_by_its_name_in_the_root() {
         let root = Path::new("/data/user/0/dev.pocketnexus.omarchy/files/linux/rootfs");
-        let package = root.join("usr/share/omarchy-pocket/applets/discord.pocket");
-        assert_eq!(in_root(Some(root), &package), "/usr/share/omarchy-pocket/applets/discord.pocket");
+        let package = root.join("usr/share/omarchy-pocket/applets/discord.pkb");
+        assert_eq!(in_root(Some(root), &package), "/usr/share/omarchy-pocket/applets/discord.pkb");
         // the RG DS Plus: one root for both
         assert_eq!(in_root(None, &package), package.display().to_string());
         // a package outside the root keeps its path
-        assert_eq!(in_root(Some(root), Path::new("/tmp/x.pocket")), "/tmp/x.pocket");
+        assert_eq!(in_root(Some(root), Path::new("/tmp/x.pkb")), "/tmp/x.pkb");
     }
 }

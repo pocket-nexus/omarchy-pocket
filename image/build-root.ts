@@ -124,9 +124,9 @@ sed -i 's/^User=omarchy$/User=${user}/' /usr/lib/systemd/system/omarchy-pocket.s
 install -Dm755 /repo/tools/usb-link/usbmux.py /usr/lib/pocket-rgds/usbmux.py
 # the shell: tools/build.ts builds the host program, the package, omarchy-pocketd and its shims
 install -Dm755 /repo/.cache/host/cargo/aarch64-unknown-linux-gnu/release/omarchy-pocket-host /usr/bin/omarchy-pocket-host
-install -Dm644 /repo/.cache/shell/omarchy-pocket.pocket /usr/share/pocketjs/omarchy-pocket.pocket
+install -Dm644 /repo/.cache/shell/omarchy-pocket.pkb /usr/share/pocketjs/omarchy-pocket.pkb
 install -d /usr/share/omarchy-pocket/applets
-cp /repo/.cache/applets/*.pocket /usr/share/omarchy-pocket/applets/ 2>/dev/null || true
+cp /repo/.cache/applets/*.pkb /usr/share/omarchy-pocket/applets/ 2>/dev/null || true
 # what pocket-applet makes applets with
 cp -a /repo/.cache/sdk /usr/share/omarchy-pocket/sdk
 ln -sfn /usr/share/omarchy-pocket/sdk/sdk/pocket-applet.ts /usr/local/bin/pocket-applet

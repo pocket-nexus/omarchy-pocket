@@ -24,7 +24,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NET_ERROR } from "../vendor/pocketjs/contracts/spec/net.ts";
-import { NetFailure, normalizeNetRequest, performNet, type NetResponse } from "../vendor/pocketjs/tools/pocket-link/fetch.ts";
+import { NetFailure, normalizeNetRequest, performNet, type NetResponse } from "./fetch.ts";
 import { bytesResponse, jsonResponse, readJson, SERVICE_FACTORIES, ServiceHost, type ServiceProvider } from "../vendor/pocket-hub/tools/companion/services.ts";
 import { createXService } from "../vendor/pocket-hub/tools/companion/services/x.ts";
 import { createSpotifyService, signedInBefore } from "./spotify.ts";
@@ -170,16 +170,16 @@ export class AppNet {
     return this.services.command("spotify", ["toggle"]);
   }
 
-  /** The app behind a package and the services its manifest declares. */
+  /** The app behind a bundle and the companion services its plan declares. */
   private caller(path: string) {
     let caller = this.callers.get(path);
     if (!caller) {
-      const m = manifest(path) as { id?: string; applet?: { services?: unknown; hosts?: unknown } };
+      const m = manifest(path);
       const strings = (value: unknown) => (Array.isArray(value) ? value.filter((s): s is string => typeof s === "string") : []);
-      const declared = strings(m.applet?.services);
+      const declared = [...new Set([...strings(m.companions), ...strings(m.applet?.services)])];
       const record = installedApp(this.home, path);
       const isolated = record !== null && !record.official;
-      // Only the store's own package, from the system's directory, installs anything.
+      // Only the store's own bundle, from the system's directory, installs anything.
       const services = (isolated ? isolatedServices(declared) : declared).filter((s) => s !== "appstore" || path === STORE_PACKAGE);
       caller = { app: m.id ?? path, services, isolated, hosts: strings(m.applet?.hosts) };
       this.callers.set(path, caller);

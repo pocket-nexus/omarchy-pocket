@@ -89,7 +89,7 @@ fn uconsole() -> bool {
     profile::ID == "clockwork-uconsole"
 }
 const PACKAGE_LIMIT: usize = 64 * 1024 * 1024;
-const DEFAULT_PACKAGE: &str = "/usr/share/pocketjs/omarchy-pocket.pocket";
+const DEFAULT_PACKAGE: &str = "/usr/share/pocketjs/omarchy-pocket.pkb";
 /// Input classes the drivers deliver here: buttons, touch and the sticks
 /// (evdev), and a keyboard's text (the uConsole's, uconsole.rs).
 const INPUT_CLASSES: InputClasses = InputClasses::from_bits(
@@ -135,7 +135,7 @@ fn options() -> Result<Option<Options>, Box<dyn Error>> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" => {
-                println!("omarchy-pocket-host [--package app.pocket] [--card /dev/dri/card0] [--top DSI-1] [--bottom DSI-2]\n                  [--input /dev/input/eventN]... [--touch-on-top] [--bridge PATH] [--check]\n                  [--shot DIR --script \"30:DOWN 45:tap@256,190 90:shot\"]\nProfile {} is compiled in. Default package: {DEFAULT_PACKAGE}. Default bridge: $XDG_RUNTIME_DIR/omarchy-pocket/bridge.sock, omarchy-pocketd's socket. Touch lands on the lower panel unless --touch-on-top. The program exits on SIGINT, SIGTERM, or after the script's last event.", profile::ID);
+                println!("omarchy-pocket-host [--package app.pkb] [--card /dev/dri/card0] [--top DSI-1] [--bottom DSI-2]\n                  [--input /dev/input/eventN]... [--touch-on-top] [--bridge PATH] [--check]\n                  [--shot DIR --script \"30:DOWN 45:tap@256,190 90:shot\"]\nProfile {} is compiled in. Default package: {DEFAULT_PACKAGE}. Default bridge: $XDG_RUNTIME_DIR/omarchy-pocket/bridge.sock, omarchy-pocketd's socket. Touch lands on the lower panel unless --touch-on-top. The program exits on SIGINT, SIGTERM, or after the script's last event.", profile::ID);
                 return Ok(None);
             }
             "--check" => output.check = true,

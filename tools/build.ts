@@ -6,36 +6,38 @@
 //   bun tools/build.ts shell             the shell package (run tools/omarchy-assets.ts first)
 //   bun tools/build.ts daemon            omarchy-pocketd as one Bun script
 //   bun tools/build.ts spotify           omarchy-pocket-spotify (spotify/) for aarch64 Linux (glibc 2.36)
-//   bun tools/build.ts applets [names]   applets/<name>/pocket.json as .cache/applets/<name>.pocket
+//   bun tools/build.ts applets [names]   applets/<name> as .cache/applets/<name>.pkb
 //   bun tools/build.ts sdk               what pocket-applet needs on the device, as .cache/sdk
 //   bun tools/build.ts asr               voice input: sherpa-onnx, its Paraformer model and pocket-asr, as .cache/asr/out
 //   bun tools/build.ts all               host, shell, daemon, spotify and the applets
 //   bun tools/build.ts shot --script "30:shot 40:DOWN 50:shot" [--out <dir>]
 //
-// `shot` runs the shell package with the host built for this computer, the CPU
+// `shot` runs the shell bundle with the host built for this computer, the CPU
 // raster renderer and no bridge, and writes each `shot` event of the script
 // as <out>/<tick>.png, the top panel over the bottom one. Layout work only:
 // the device renders on the GPU.
 //
 // Outputs:
 //   .cache/host/cargo/aarch64-unknown-linux-gnu/release/omarchy-pocket-host
-//   .cache/shell/omarchy-pocket.pocket
+//   .cache/shell/omarchy-pocket.pkb
 //   .cache/daemon/omarchy-pocketd.js, ghostty-vt.wasm, shim.js (hyprctl, uwsm, uwsm-app, omarchy-pocket-term)
 import { $ } from "bun";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { encodePNG } from "../vendor/pocketjs/tools/png.ts";
+import { compileLegacyApplet } from "./applet-config.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const POCKETJS = join(ROOT, "vendor", "pocketjs");
 const CACHE = join(ROOT, ".cache");
 const CONFIG = "host/pocket.host.config.ts";
+const SHELL_CONFIG = "pocket.host.config.ts";
 const PROFILE_RS = join(CACHE, "host", "profile", "pocket_profile.rs");
 const LIBS = join(CACHE, "host", "gl-libs");
 const TARGET = "aarch64-unknown-linux-gnu";
 export const OUTPUTS = {
   host: join(CACHE, "host", "cargo", TARGET, "release", "omarchy-pocket-host"),
-  shell: join(CACHE, "shell", "omarchy-pocket.pocket"),
+  shell: join(CACHE, "shell", "omarchy-pocket.pkb"),
   daemon: join(CACHE, "daemon", "omarchy-pocketd.js"),
   shim: join(CACHE, "daemon", "shim.js"),
   /** libghostty's VT core, which omarchy-pocketd loads from beside itself */
@@ -89,7 +91,7 @@ async function spotify() {
 
 async function shell() {
   if (!existsSync(join(ROOT, "shell", "src", "generated", "menu.ts"))) throw new Error("no generated menu; run: bun tools/omarchy-assets.ts");
-  await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --manifest shell/pocket.app.json --project-root . --host-config ${CONFIG} --plan-dir ${join(CACHE, "shell", "plan")} --output ${OUTPUTS.shell}`.cwd(ROOT);
+  await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --config ${SHELL_CONFIG} --target rg-ds-plus --project-root . --plan-dir ${join(CACHE, "shell", "plan")} --output ${OUTPUTS.shell}`.cwd(ROOT);
   console.log(`shell: ${OUTPUTS.shell}`);
 }
 
@@ -128,30 +130,46 @@ async function daemon() {
 }
 
 /** The applets this device ships, from pocket-nexus/applets (vendor/applets),
- *  compiled for this host contract by that repository's build: one package
- *  each in .cache/applets, named for its directory (the Store client's is
- *  store.pocket), all of them or the names given. One that fails is reported
- *  and the rest are built. */
+ *  compiled for this host contract into `.pkb` bundles: one bundle each in
+ *  .cache/applets, named for its directory (the Store client's is store.pkb),
+ *  all of them or the names given. One that fails is reported and the rest are
+ *  built. */
 async function applets(names: string[]) {
   process.env.OMARCHY_POCKET_ROOT = ROOT;
-  // the applets build with this repository's PocketJS, the same commit theirs pins
   process.env.POCKETJS_ROOT = POCKETJS;
-  const { APPS } = await import("../vendor/applets/tools/apps.ts");
-  const { buildFor, DEVICES } = await import("../vendor/applets/tools/build.ts");
-  const device = DEVICES.find((d) => d.name === "omarchy-pocket")!;
-  mkdirSync(join(CACHE, "applets"), { recursive: true });
+  const { APPS, appContract } = await import("../vendor/applets/tools/apps.ts");
+  const { ROOT: APPLETS } = await import("../vendor/applets/tools/paths.ts");
+  const out = join(CACHE, "applets");
+  const source = join(CACHE, "applets-src");
+  mkdirSync(out, { recursive: true });
+  await $`rsync -a --delete --exclude dist --exclude .pocket --exclude node_modules ${APPLETS}/ ${source}/`;
+  rmSync(join(source, "node_modules"), { force: true, recursive: true });
+  await $`ln -s ${join(APPLETS, "node_modules")} ${join(source, "node_modules")}`;
   const failed: string[] = [];
   for (const name of names.length ? names : APPS) {
-    try {
-      const result = await buildFor(device, name);
-      if (!("path" in result)) continue; // Camera, Photos and Notes need what this device has not
-      const file = join(CACHE, "applets", `${name === "appstore" ? "store" : name}.pocket`);
-      await $`cp ${result.path} ${file}`;
-      console.log(`applet: ${file}`);
-    } catch (error) {
-      failed.push(name);
-      console.error(error instanceof Error ? error.message : String(error));
+    const file = join(out, `${name === "appstore" ? "store" : name}.pkb`);
+    const result = await compileLegacyApplet({
+      manifestPath: appContract(name),
+      projectRoot: source,
+      hostJsonPath: join(ROOT, "host", "pocket.host.json"),
+      configPath: join(source, `.pocket.${name}.host.config.ts`),
+      hostConfigModule: join(POCKETJS, "framework", "src", "host-config.ts"),
+      pocketCli: join(POCKETJS, "tools", "pocket.ts"),
+      frameworkRoot: POCKETJS,
+      outdir: join(CACHE, "applets-build", name),
+      planDir: join(CACHE, "applets-plans", name),
+      output: file,
+    });
+    if (!result.ok) {
+      if (result.refused) {
+        console.log(`applet: ${name} left out: ${result.refused}`);
+      } else {
+        failed.push(name);
+        console.error(`${name}: ${result.stderr.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 6).join("\n") || result.stderr.slice(-800)}`);
+      }
+      continue;
     }
+    console.log(`applet: ${file}`);
   }
   if (failed.length) throw new Error(`applets that did not compile: ${failed.join(" ")}`);
 }
@@ -180,6 +198,10 @@ async function sdk() {
   await $`rm -rf ${join(vendor, "node_modules/@vue-jsx-vapor/compiler-rs-linux-arm64-musl")}`;
   mkdirSync(join(out, "host"));
   for (const file of ["pocket.host.config.ts", "pocket.host.json"]) await $`cp ${join(ROOT, "host", file)} ${join(out, "host")}`;
+  mkdirSync(join(out, "tools"));
+  await $`cp ${join(ROOT, "tools", "applet-config.ts")} ${join(out, "tools")}`;
+  mkdirSync(join(out, "daemon"));
+  await $`cp ${join(ROOT, "daemon", "apps.ts")} ${join(out, "daemon")}`;
   // pocket-nexus/applets as the device needs it: the kit, the rules, the
   // template, the player and some finished applets to read
   const applets = join(out, "vendor", "applets");

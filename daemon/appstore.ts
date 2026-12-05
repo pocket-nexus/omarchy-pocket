@@ -14,20 +14,20 @@
 // after its whole id, so it cannot stand in for a system app's file, and runs
 // isolated: see isolatedServices and isolatedRequest.
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { encodeImageEntry, decodePng } from "../vendor/pocketjs/framework/compiler/pak.ts";
 import { IMG_FLAG_LINEAR, PSM } from "../vendor/pocketjs/contracts/spec/spec.ts";
 import { bytesResponse, jsonResponse, type ServiceProvider, type ServiceRequest } from "../vendor/pocket-hub/tools/companion/services.ts";
-import { OPEN_SERVICES, packageFacts, sha256, signatureValid } from "../vendor/applets/store/src/shared.ts";
-import { apps } from "./apps.ts";
+import { OPEN_SERVICES, sha256, signatureValid } from "../vendor/applets/store/src/shared.ts";
+import { apps, bundleFacts, bundleFactsFromFile } from "./apps.ts";
 
 export const STORE_ORIGIN = "https://applets.pocket.nexus";
 /** The public half of the key Pocket Nexus publishes with. */
 export const OFFICIAL_KEY = "tF8Q_hSXiYfxDdlQrpJfleDcKmkZPtQ20G_SNjtOquQ";
 export const SYSTEM_APPLETS = "/usr/share/omarchy-pocket/applets";
 /** The one package that may ask for the appstore service. */
-export const STORE_PACKAGE = join(SYSTEM_APPLETS, "store.pocket");
+export const STORE_PACKAGE = join(SYSTEM_APPLETS, "store.pkb");
 const CATALOG_MS = 60_000;
 const ICON_SIDE = 64;
 
@@ -96,25 +96,21 @@ export function isolatedRequest(app: string, hosts: readonly string[], raw: stri
   return hosts.includes(url.hostname) ? raw : { refused: `${url.hostname} is not among the hosts this app declared` };
 }
 
-/** What a package says about itself: its manifest and directory are at its start. */
+/** What a bundle says about itself: its plan section and profile hash. */
 function factsOf(path: string) {
-  const fd = openSync(path, "r");
-  const head = new Uint8Array(64 * 1024);
-  const size = readSync(fd, head, 0, head.length, 0);
-  closeSync(fd);
-  return packageFacts(head.subarray(0, size));
+  return bundleFactsFromFile(path);
 }
 
-/** This device's target id in a package's variants. */
+/** This device's target id in a bundle's plan. */
 const TARGET = "rg-ds-plus";
 
-/** This device's profile, from a package built for it. */
+/** This device's profile, from a bundle built for it. */
 function deviceProfile(): string {
-  for (const file of readdirSync(SYSTEM_APPLETS).filter((f) => f.endsWith(".pocket"))) {
+  for (const file of readdirSync(SYSTEM_APPLETS).filter((f) => f.endsWith(".pkb"))) {
     const facts = factsOf(join(SYSTEM_APPLETS, file));
     if (typeof facts !== "string") return facts.variants.find((v) => v.target === TARGET)?.profile ?? facts.profile;
   }
-  throw new Error("no package built for this device to read its profile from");
+  throw new Error("no bundle built for this device to read its profile from");
 }
 
 interface CatalogEntry {
@@ -197,15 +193,14 @@ export function createAppStoreService(home: string, changed: () => void): Servic
     if ((await sha256(bytes)) !== entry.package) return jsonResponse(502, { error: "the package does not match its hash" });
     const fields = { id: entry.id, version: entry.version, package: entry.package, icon: entry.icon, author: entry.author, summary: entry.summary };
     if (!(await signatureValid(entry.key, entry.signature, fields))) return jsonResponse(502, { error: "the publisher's signature does not match" });
-    const facts = packageFacts(bytes);
-    // a package for several devices carries a variant for this one
+    const facts = bundleFacts(bytes);
     if (typeof facts === "string" || facts.id !== entry.id || facts.version !== entry.version || !facts.variants.some((v) => v.profile === deviceProfile())) {
       return jsonResponse(502, { error: "the package is not the one the store describes" });
     }
     const dir = userApplets(home);
     mkdirSync(dir, { recursive: true });
     const name = official ? id.split(".").pop()! : id;
-    const file = join(dir, `${name}.pocket`);
+    const file = join(dir, `${name}.pkb`);
     writeFileSync(`${file}.tmp`, bytes);
     renameSync(`${file}.tmp`, file);
     saveRegistry(home, [...registry(home).filter((app) => app.id !== id), { id, file, key: entry.key, version: entry.version, official, title: entry.title }]);
