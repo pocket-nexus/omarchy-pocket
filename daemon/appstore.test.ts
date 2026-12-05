@@ -44,9 +44,9 @@ test("a package is treated as installed from the store only by its record", () =
   try {
     const dir = join(home, ".local", "share", "omarchy-pocket", "store");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "installed.json"), JSON.stringify([{ id: "oma.a.app", file: "/x/oma.a.app.pocket", key: "k", version: "1.0.0", official: false, title: "A" }]));
-    expect(installedApp(home, "/x/oma.a.app.pocket")?.official).toBe(false);
-    expect(installedApp(home, "/usr/share/omarchy-pocket/applets/x.pocket")).toBeNull();
+    writeFileSync(join(dir, "installed.json"), JSON.stringify([{ id: "oma.a.app", file: "/x/oma.a.app.pkb", key: "k", version: "1.0.0", official: false, title: "A" }]));
+    expect(installedApp(home, "/x/oma.a.app.pkb")?.official).toBe(false);
+    expect(installedApp(home, "/usr/share/omarchy-pocket/applets/x.pkb")).toBeNull();
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

@@ -29,12 +29,14 @@
 import { $ } from "bun";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
+import { compileLegacyApplet } from "./applet-config.ts";
 import { OUTPUTS as BUILT, SHIM_NAMES } from "./build.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const POCKETJS = join(ROOT, "vendor", "pocketjs");
 const CACHE = join(ROOT, ".cache", "uconsole");
 const CONFIG = "uconsole/pocket.host.config.ts";
+const SHELL_CONFIG = "pocket.host.config.ts";
 const PROFILE_RS = join(CACHE, "profile", "pocket_profile.rs");
 const LIBS = join(CACHE, "gl-libs");
 const TARGET = "aarch64-unknown-linux-gnu";
@@ -46,7 +48,7 @@ const PACKAGE = "omarchy-pocket-uconsole";
 const OVERLAY = "/usr/lib/omarchy-pocket/overlay";
 export const OUTPUTS = {
   host: join(CACHE, "cargo", TARGET, "release", "omarchy-pocket-host"),
-  shell: join(CACHE, "omarchy-pocket.pocket"),
+  shell: join(CACHE, "omarchy-pocket.pkb"),
   applets: join(CACHE, "applets", "out"),
   dist: join(ROOT, "dist", "uconsole", RELEASE.version),
   deb: join(ROOT, "dist", "uconsole", RELEASE.version, `${PACKAGE}_${RELEASE.version}_arm64.deb`),
@@ -80,24 +82,10 @@ async function host() {
   console.log(`host: ${OUTPUTS.host}`);
 }
 
-/** shell/pocket.app.json with the uConsole's surfaces: the stage, and the
- *  auxiliary surface no panel shows (the applets' touch surfaces' host). */
-function manifest(): string {
-  const host = JSON.parse(readFileSync(join(ROOT, "uconsole", "pocket.host.json"), "utf8"));
-  const app = JSON.parse(readFileSync(join(ROOT, "shell", "pocket.app.json"), "utf8"));
-  app.app.viewport.fixed.logical = host.display.logicalViewports[0];
-  app.app.surfaces.auxiliary.fixed.logical = host.display.auxiliary.logicalViewports[0];
-  // the keyboard's text events (host/src/uconsole.rs)
-  app.engine.capabilities.enhances = [...new Set([...(app.engine.capabilities.enhances ?? []), "input.text"])];
-  const path = join(ROOT, "shell", ".pocket.app.uconsole.json");
-  writeFileSync(path, JSON.stringify(app, null, 2) + "\n");
-  return path;
-}
-
 async function shell() {
   if (!existsSync(join(ROOT, "shell", "src", "generated", "menu.ts"))) throw new Error("no generated menu; run: bun tools/omarchy-assets.ts");
   mkdirSync(CACHE, { recursive: true });
-  await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --manifest ${manifest()} --project-root . --host-config ${CONFIG} --plan-dir ${join(CACHE, "shell-plan")} --output ${OUTPUTS.shell}`.cwd(ROOT);
+  await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --config ${SHELL_CONFIG} --target clockwork-uconsole --project-root . --plan-dir ${join(CACHE, "shell-plan")} --output ${OUTPUTS.shell}`.cwd(ROOT);
   console.log(`shell: ${OUTPUTS.shell}`);
 }
 
@@ -124,20 +112,25 @@ async function applets(names: string[]) {
       console.log(`applet: ${name} left out: ${ONLY[name].because}`);
       continue;
     }
-    const contract = JSON.parse(readFileSync(appContract(name), "utf8"));
-    if (contract.app?.viewport?.fixed) contract.app.viewport.fixed.logical = [host.display.logicalViewports[0]];
-    const manifest = join(source, name, "pocket.app.json");
-    writeFileSync(manifest, JSON.stringify(contract, null, 2));
-    const output = join(OUTPUTS.applets, `${name === "appstore" ? "store" : name}.pocket`);
-    const result = await $`bun ${join(VENDOR, "tools", "pocket.ts")} compile --manifest ${manifest} --project-root ${source} --host-config ${join(ROOT, CONFIG)} --outdir ${join(out, "build", name)} --plan-dir ${join(out, "plans", name)} --output ${output}`
-      .cwd(source).env({ ...process.env, POCKETJS_FRAMEWORK_ROOT: VENDOR }).quiet().nothrow();
-    if (result.exitCode !== 0) {
-      const text = `${result.stdout}${result.stderr}`;
-      const refusal = /(missing required capabilit[^\n]*|does not (?:provide|admit)[^\n]*|the pak is \d+ bytes; the budget is \d+)/i.exec(text);
-      if (refusal) console.log(`applet: ${name} left out: ${refusal[1]}`);
+    const output = join(OUTPUTS.applets, `${name === "appstore" ? "store" : name}.pkb`);
+    const result = await compileLegacyApplet({
+      manifestPath: appContract(name),
+      projectRoot: source,
+      hostJsonPath: join(ROOT, "uconsole", "pocket.host.json"),
+      configPath: join(source, `.pocket.uconsole.${name}.host.config.ts`),
+      hostConfigModule: join(VENDOR, "framework", "src", "host-config.ts"),
+      logicalViewport: host.display.logicalViewports[0],
+      pocketCli: join(VENDOR, "tools", "pocket.ts"),
+      frameworkRoot: VENDOR,
+      outdir: join(out, "build", name),
+      planDir: join(out, "plans", name),
+      output,
+    });
+    if (!result.ok) {
+      if (result.refused) console.log(`applet: ${name} left out: ${result.refused}`);
       else {
         failed.push(name);
-        console.error(`${name}: ${text.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 6).join("\n") || text.slice(-800)}`);
+        console.error(`${name}: ${result.stderr.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 6).join("\n") || result.stderr.slice(-800)}`);
       }
       continue;
     }
@@ -165,14 +158,14 @@ function stage(dir: string, parts: Set<Part>) {
     chmodSync(join(dir, to), mode);
   };
   if (parts.has("host")) put(OUTPUTS.host, "usr/bin/omarchy-pocket-host", 0o755);
-  if (parts.has("shell")) put(OUTPUTS.shell, "usr/share/pocketjs/omarchy-pocket.pocket", 0o644);
+  if (parts.has("shell")) put(OUTPUTS.shell, "usr/share/pocketjs/omarchy-pocket.pkb", 0o644);
   if (parts.has("daemon")) {
     put(BUILT.daemon, `${OVERLAY}/usr/lib/omarchy-pocket/omarchy-pocketd.js`, 0o644);
     put(BUILT.wasm, `${OVERLAY}/usr/lib/omarchy-pocket/ghostty-vt.wasm`, 0o644);
     for (const name of SHIM_NAMES) put(BUILT.shim, `${OVERLAY}/usr/local/bin/${name}`, 0o755);
   }
   if (parts.has("applets")) {
-    const built = existsSync(OUTPUTS.applets) ? readdirSync(OUTPUTS.applets).filter((f) => f.endsWith(".pocket")) : [];
+    const built = existsSync(OUTPUTS.applets) ? readdirSync(OUTPUTS.applets).filter((f) => f.endsWith(".pkb")) : [];
     if (!built.length) throw new Error(`no applets in ${OUTPUTS.applets}; run: bun tools/uconsole.ts applets`);
     for (const file of built) put(join(OUTPUTS.applets, file), `${OVERLAY}/usr/share/omarchy-pocket/applets/${file}`, 0o644);
   }

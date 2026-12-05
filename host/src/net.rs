@@ -6,7 +6,7 @@
 //! X, Discord, YouTube and glyphs providers) on this device, any other URL
 //! fetched, within what the app's package may reach.
 //!
-//!   host -> daemon  {"method":"appNet","h":7,"package":"/usr/share/.../x.pocket","meta":"{...}","body":"<base64>"}
+//!   host -> daemon  {"method":"appNet","h":7,"package":"/usr/share/.../x.pkb","meta":"{...}","body":"<base64>"}
 //!                   {"method":"appNetCancel","h":7}
 //!   daemon -> host  @net 7 <base64 body | -> {"t":"done","h":7,"status":200,...,"bytes":N}
 //!

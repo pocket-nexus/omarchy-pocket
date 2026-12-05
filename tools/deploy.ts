@@ -37,7 +37,7 @@ function files(dir: string): string[] {
 
 const uploads: [string, string, string][] = []; // local, remote, mode
 if (parts.has("host")) uploads.push([OUTPUTS.host, "/usr/bin/omarchy-pocket-host", "755"]);
-if (parts.has("shell")) uploads.push([OUTPUTS.shell, "/usr/share/pocketjs/omarchy-pocket.pocket", "644"]);
+if (parts.has("shell")) uploads.push([OUTPUTS.shell, "/usr/share/pocketjs/omarchy-pocket.pkb", "644"]);
 if (parts.has("daemon")) {
   uploads.push([OUTPUTS.daemon, "/usr/lib/omarchy-pocket/omarchy-pocketd.js", "644"]);
   uploads.push([OUTPUTS.wasm, "/usr/lib/omarchy-pocket/ghostty-vt.wasm", "644"]);
@@ -46,7 +46,7 @@ if (parts.has("daemon")) {
 if (parts.has("spotify")) uploads.push([OUTPUTS.spotify, "/usr/lib/omarchy-pocket/omarchy-pocket-spotify", "755"]);
 if (parts.has("applets")) {
   const built = join(ROOT, ".cache", "applets");
-  for (const file of existsSync(built) ? readdirSync(built).filter((f) => f.endsWith(".pocket")) : []) {
+  for (const file of existsSync(built) ? readdirSync(built).filter((f) => f.endsWith(".pkb")) : []) {
     uploads.push([join(built, file), `/usr/share/omarchy-pocket/applets/${file}`, "644"]);
   }
 }

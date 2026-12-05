@@ -17,8 +17,8 @@ final class Assets {
 
     /** The handheld's shell package's path. */
     static String shell(Context context, Handheld handheld) {
-        File out = new File(context.getFilesDir(), "omarchy-pocket.pocket");
-        copy(context, handheld.assets() + "/omarchy-pocket.pocket", out);
+        File out = new File(context.getFilesDir(), "omarchy-pocket.pkb");
+        copy(context, handheld.assets() + "/omarchy-pocket.pkb", out);
         return out.getAbsolutePath();
     }
 

@@ -27,7 +27,9 @@ import { encodePNG } from "../vendor/pocketjs/tools/png.ts";
 import { checkApplet, printFindings } from "../vendor/applets/tools/check.ts";
 import { packMock } from "../vendor/applets/tools/mock.ts";
 import { servePlayer } from "../vendor/applets/store/play/serve.ts";
-import { base64url, HANDLE, ICON_SIDE, packageFacts, sha256, signedMessage, SUMMARY_MAX } from "../vendor/applets/store/src/shared.ts";
+import { base64url, HANDLE, ICON_SIDE, sha256, signedMessage, SUMMARY_MAX } from "../vendor/applets/store/src/shared.ts";
+import { bundleFacts } from "../daemon/apps.ts";
+import { writeAppletHostConfig } from "../tools/applet-config.ts";
 
 const SDK = resolve(import.meta.dir, "..");
 const HOME = homedir();
@@ -127,9 +129,17 @@ async function compile(name: string): Promise<string> {
   workspace();
   check(name);
   const out = join(name, ".build");
+  const generated = writeAppletHostConfig({
+    manifestPath: join(dir, "pocket.app.json"),
+    projectRoot: WORK,
+    hostJsonPath: join(WORK, "host", "pocket.host.json"),
+    configPath: join(WORK, `.pocket.${name}.host.config.ts`),
+    hostConfigModule: join(WORK, "vendor", "pocketjs", "framework", "src", "host-config.ts"),
+  });
+  if (!generated.ok) fail(`${name}: ${generated.refused}`);
   const child = Bun.spawn(
-    ["bun", join("vendor", "pocketjs", "tools", "pocket.ts"), "compile", "--manifest", join(name, "pocket.app.json"), "--project-root", ".", "--host-config", join("host", "pocket.host.config.ts"),
-      "--plan-dir", join(out, "plan"), "--outdir", join(out, "out"), "--output", join(out, `${name}.pocket`)],
+    ["bun", join("vendor", "pocketjs", "tools", "pocket.ts"), "compile", "--config", generated.configPath, "--project-root", ".",
+      "--plan-dir", join(out, "plan"), "--outdir", join(out, "out"), "--output", join(out, `${name}.pkb`)],
     { cwd: WORK, stdout: "pipe", stderr: "pipe", env: { ...process.env, POCKETJS_FRAMEWORK_ROOT: join(WORK, "vendor", "pocketjs") } },
   );
   const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
@@ -138,13 +148,13 @@ async function compile(name: string): Promise<string> {
   const lines = `${stdout}${stderr}`.split("\n").filter((line) => line.trim() && (code !== 0 ? !/^\s+image: art\//.test(line) : !noise.test(line)));
   if (lines.length) console.log(lines.join("\n"));
   if (code !== 0) fail(`${name} did not compile`);
-  return join(dir, ".build", `${name}.pocket`);
+  return join(dir, ".build", `${name}.pkb`);
 }
 
 async function run(name: string) {
   const built = await compile(name);
   mkdirSync(INSTALLED, { recursive: true });
-  const installed = join(INSTALLED, `${name}.pocket`);
+  const installed = join(INSTALLED, `${name}.pkb`);
   copyFileSync(built, installed);
   const title = JSON.parse(readFileSync(join(dirOf(name), "pocket.app.json"), "utf8")).title as string;
   const opened = Bun.spawnSync(["omarchy-shell", "pocket.window", "app", installed, title, "applet"], { stdout: "pipe", stderr: "pipe" });
@@ -246,12 +256,12 @@ async function publish(name: string) {
   check(name, true);
   const built = await compile(name);
   const bytes = new Uint8Array(readFileSync(built));
-  const facts = packageFacts(bytes);
+  const facts = bundleFacts(bytes);
   if (typeof facts === "string") fail(facts);
   const { key, publicKey } = publisherKey();
   const fields = { id: manifest.id, version: manifest.version, package: await sha256(bytes), icon: await sha256(icon), author: handle!, summary };
   const form = new FormData();
-  form.set("package", new File([bytes], `${name}.pocket`));
+  form.set("package", new File([bytes], `${name}.pkb`));
   form.set("icon", new File([icon], "icon.png"));
   form.set("key", publicKey);
   form.set("signature", base64url(new Uint8Array(sign(null, signedMessage(fields), key))));

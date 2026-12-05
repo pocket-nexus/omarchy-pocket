@@ -7,7 +7,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ANDROID, androidCommand, androidState } from "./android.ts";
-import type { WifiStatus } from "../vendor/pocketjs/contracts/spec/wifi.ts";
+import type { WifiStatus } from "../shell/src/wifi.ts";
 import { VOLUME_MAX, type AudioDevice, type AudioPanel, type BluetoothDevice, type BluetoothPanel, type NetworkPanel, type PowerPanel, type WifiNetwork } from "./protocol.ts";
 
 async function exec(argv: string[], input?: string): Promise<{ code: number; stdout: string; stderr: string }> {

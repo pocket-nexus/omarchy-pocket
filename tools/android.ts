@@ -33,8 +33,8 @@
 //
 // Outputs:
 //   android/app/src/main/jniLibs/arm64-v8a/libomarchy_pocket.so   (ignored)
-//   android/app/src/main/assets/handhelds/<id>/omarchy-pocket.pocket     (ignored)
-//   android/app/src/main/assets/handhelds/<id>/applets/<name>.pocket     (ignored)
+//   android/app/src/main/assets/handhelds/<id>/omarchy-pocket.pkb        (ignored)
+//   android/app/src/main/assets/handhelds/<id>/applets/<name>.pkb        (ignored)
 //   android/app/src/main/jniLibs/arm64-v8a/libproot.so, libproot-loader.so, libtalloc.so, libandroid-shmem.so (ignored)
 //   android/app/src/main/assets/linux/                            (ignored: omarchy-pocketd.js, ghostty-vt.wasm, shim.js)
 //   android/app/build/outputs/apk/release/app-release.apk
@@ -47,9 +47,11 @@
 import { $ } from "bun";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { compileLegacyApplet } from "./applet-config.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const POCKETJS = join(ROOT, "vendor", "pocketjs");
+const SHELL_CONFIG = "pocket.host.config.ts";
 const CACHE = join(ROOT, ".cache", "android");
 const APP = join(ROOT, "android", "app");
 const TARGET = "aarch64-linux-android";
@@ -84,7 +86,7 @@ export const OUTPUTS = {
   proot: join(JNI, "libproot.so"),
   linux: join(ASSETS, "linux"),
   rootfs: join(CACHE, "omarchy-pocket-root.tar.zst"),
-  shell: (id: HandheldId) => join(ASSETS, "handhelds", id, "omarchy-pocket.pocket"),
+  shell: (id: HandheldId) => join(ASSETS, "handhelds", id, "omarchy-pocket.pkb"),
   applets: (id: HandheldId) => join(ASSETS, "handhelds", id, "applets"),
   apk: DEBUG ? join(APP, "build", "outputs", "apk", "debug", "app-debug.apk") : join(APP, "build", "outputs", "apk", "release", "app-release.apk"),
 };
@@ -270,26 +272,29 @@ async function appletsFor(id: HandheldId, names: string[], source: string) {
       console.log(`applet: ${id}: ${name} left out: ${ONLY[name].because}`);
       continue;
     }
-    const contract = JSON.parse(readFileSync(appContract(name), "utf8"));
-    if (contract.app?.viewport?.fixed) contract.app.viewport.fixed.logical = [host.display.logicalViewports[0]];
-    const manifest = join(source, name, "pocket.app.json");
-    writeFileSync(manifest, JSON.stringify(contract, null, 2));
-    const output = join(out, `${name}.pocket`);
-    const result = await $`bun ${join(VENDOR, "tools", "pocket.ts")} compile --manifest ${manifest} --project-root ${source} --host-config ${join(ROOT, config(id))} --outdir ${join(out, "build", name)} --plan-dir ${join(out, "plans", name)} --output ${output}`
-      .cwd(source).env({ ...process.env, POCKETJS_FRAMEWORK_ROOT: VENDOR }).quiet().nothrow();
-    if (result.exitCode !== 0) {
-      const text = `${result.stdout}${result.stderr}`;
-      // a capability the handheld lacks, or the applet rules' 3 MiB pak
-      // budget, which density 3's atlases pass (GitHub, Weather): left out
-      const refusal = /(missing required capabilit[^\n]*|does not (?:provide|admit)[^\n]*|the pak is \d+ bytes; the budget is \d+)/i.exec(text);
-      if (refusal) console.log(`applet: ${id}: ${name} left out: ${refusal[1]}`);
+    const output = join(out, `${name}.pkb`);
+    const result = await compileLegacyApplet({
+      manifestPath: appContract(name),
+      projectRoot: source,
+      hostJsonPath: join(handheldDir(id), "pocket.host.json"),
+      configPath: join(source, `.pocket.${id}.${name}.host.config.ts`),
+      hostConfigModule: join(VENDOR, "framework", "src", "host-config.ts"),
+      logicalViewport: host.display.logicalViewports[0],
+      pocketCli: join(VENDOR, "tools", "pocket.ts"),
+      frameworkRoot: VENDOR,
+      outdir: join(out, "build", name),
+      planDir: join(out, "plans", name),
+      output,
+    });
+    if (!result.ok) {
+      if (result.refused) console.log(`applet: ${id}: ${name} left out: ${result.refused}`);
       else {
         failed.push(name);
-        console.error(`${name}: ${text.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 6).join("\n") || text.slice(-800)}`);
+        console.error(`${name}: ${result.stderr.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 6).join("\n") || result.stderr.slice(-800)}`);
       }
       continue;
     }
-    await $`cp ${output} ${join(OUTPUTS.applets(id), `${name}.pocket`)}`;
+    await $`cp ${output} ${join(OUTPUTS.applets(id), `${name}.pkb`)}`;
     console.log(`applet: ${id}: ${name}`);
   }
   if (failed.length) throw new Error(`${id}: applets that did not compile: ${failed.join(" ")}`);
@@ -308,7 +313,7 @@ async function lody() {
   for (const id of chosen) {
     const host = hostProfile(id);
     mkdirSync(OUTPUTS.applets(id), { recursive: true });
-    const built = await buildApplet({ target: join(ROOT, `android/handhelds/${id}/pocket.host.json`), out: join(OUTPUTS.applets(id), "lody.pocket"), stage: host.display.logicalViewports[0], layers: [join(ROOT, "host/layers/pointer.ts")], work: join(CACHE, "lody", id) });
+    const built = await buildApplet({ target: join(ROOT, `android/handhelds/${id}/pocket.host.json`), out: join(OUTPUTS.applets(id), "lody.pkb"), stage: host.display.logicalViewports[0], layers: [join(ROOT, "host/layers/pointer.ts")], work: join(CACHE, "lody", id) });
     console.log(`applet: ${id}: lody (${(built.bytes / 1024).toFixed(0)} KiB)`);
   }
 }
@@ -333,19 +338,6 @@ async function exec(command: string) {
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** shell/pocket.app.json with a handheld's surfaces: the manifest names the
- *  logical sizes the package is laid out for, and the shell reads them at
- *  run time (shell/src/screen.ts). */
-function manifest(id: HandheldId): string {
-  const host = hostProfile(id);
-  const app = JSON.parse(readFileSync(join(ROOT, "shell", "pocket.app.json"), "utf8"));
-  app.app.viewport.fixed.logical = host.display.logicalViewports[0];
-  app.app.surfaces.auxiliary.fixed.logical = host.display.auxiliary.logicalViewports[0];
-  const path = join(ROOT, "shell", `.pocket.app.${id}.json`);
-  writeFileSync(path, JSON.stringify(app, null, 2) + "\n");
-  return path;
-}
-
 async function shell() {
   if (!existsSync(join(ROOT, "shell", "src", "generated", "menu.ts"))) throw new Error("no generated menu; run: bun tools/omarchy-assets.ts");
   // the shell imports solid-js from the project root, where the compiler resolves
@@ -357,9 +349,8 @@ async function shell() {
     symlinkSync(join("..", "vendor", "pocketjs", "node_modules", "solid-js"), solid);
   }
   for (const id of chosen) {
-    const path = manifest(id);
     mkdirSync(join(OUTPUTS.shell(id), ".."), { recursive: true });
-    await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --manifest ${path} --project-root . --host-config ${config(id)} --plan-dir ${join(CACHE, "shell", id, "plan")} --output ${OUTPUTS.shell(id)}`.cwd(ROOT);
+    await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --config ${SHELL_CONFIG} --target ${id} --project-root . --plan-dir ${join(CACHE, "shell", id, "plan")} --output ${OUTPUTS.shell(id)}`.cwd(ROOT);
     console.log(`shell: ${OUTPUTS.shell(id)}`);
   }
 }
@@ -372,6 +363,7 @@ async function apk() {
   }
   // the single handheld's places before the app carried several
   rmSync(join(ASSETS, "omarchy-pocket.pocket"), { force: true });
+  rmSync(join(ASSETS, "omarchy-pocket.pkb"), { force: true });
   rmSync(join(ASSETS, "applets"), { recursive: true, force: true });
   if (!existsSync(OUTPUTS.proot)) throw new Error(`no ${OUTPUTS.proot}; run: bun tools/android.ts proot`);
   if (!existsSync(join(OUTPUTS.linux, "omarchy-pocketd.js"))) throw new Error(`no daemon in ${OUTPUTS.linux}; run: bun tools/android.ts daemon`);
