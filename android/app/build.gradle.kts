@@ -9,6 +9,11 @@ plugins {
     id("com.android.application")
 }
 
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.mockito:mockito-core:5.14.2")
+}
+
 // The release key: a properties file outside the repository (storeFile,
 // relative to the file; storePassword, keyAlias, keyPassword), at
 // $OMARCHY_POCKET_SIGNING or ~/.config/omarchy-pocket/signing.properties.

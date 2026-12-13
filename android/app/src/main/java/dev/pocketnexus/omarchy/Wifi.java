@@ -57,6 +57,8 @@ final class Wifi {
     private static final String TAG = "omarchy-pocket-wifi";
     /** a scan's results are taken as final after this long */
     private static final long SCAN_TIMEOUT_MS = 12_000;
+    /** Android reports -127 when the RSSI is unknown. */
+    private static final int UNKNOWN_RSSI = -127;
     private static Wifi instance;
 
     private final Context context;
@@ -319,6 +321,32 @@ final class Wifi {
         return Math.max(0, Math.min(100, 2 * (rssi + 100)));
     }
 
+    private static boolean validRssi(int rssi) {
+        return rssi > UNKNOWN_RSSI && rssi < 0;
+    }
+
+    /** A scan can be stale or show a stronger access point with the same SSID. */
+    static int connectedRssi(WifiInfo current, int fallback) {
+        if (current == null || current.getSupplicantState() != SupplicantState.COMPLETED) return fallback;
+        int rssi = current.getRssi();
+        return validRssi(rssi) ? rssi : fallback;
+    }
+
+    /** The bar's Wi-Fi percentage, or -1 when unavailable. On the Duo Lite the
+     *  default network can report Wi-Fi without supplying a WifiInfo. */
+    @SuppressWarnings("deprecation")
+    static int connectionSignal(WifiInfo transport, WifiManager wifi) {
+        int rssi = transport == null ? UNKNOWN_RSSI : transport.getRssi();
+        if (validRssi(rssi)) return signal(rssi);
+        if (wifi == null) return -1;
+        try {
+            rssi = connectedRssi(wifi.getConnectionInfo(), UNKNOWN_RSSI);
+            return validRssi(rssi) ? signal(rssi) : -1;
+        } catch (SecurityException ignored) {
+            return -1;
+        }
+    }
+
     /** Builds the status again on the main thread, once for a burst of changes. */
     void refresh() {
         if (refreshPending) return;
@@ -396,10 +424,11 @@ final class Wifi {
             sorted.sort((a, b) -> a.SSID.equals(connected) ? -1 : b.SSID.equals(connected) ? 1 : b.level - a.level);
             for (ScanResult r : sorted) {
                 String caps = r.capabilities == null ? "" : r.capabilities;
+                int rssi = r.SSID.equals(connected) ? connectedRssi(info, r.level) : r.level;
                 networks.put(new JSONObject()
                         .put("ssid", r.SSID)
-                        .put("strength", bars(r.level))
-                        .put("signal", signal(r.level))
+                        .put("strength", bars(rssi))
+                        .put("signal", signal(rssi))
                         .put("secure", secured(caps))
                         .put("saved", ssids.contains(r.SSID) || r.SSID.equals(connected)));
             }

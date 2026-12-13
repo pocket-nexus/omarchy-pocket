@@ -98,6 +98,8 @@ final class Device {
         filter.addAction("android.media.VOLUME_CHANGED_ACTION");
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+        filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
         Intent sticky = context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
         if (sticky != null) battery = battery(sticky);
         connectivity.registerDefaultNetworkCallback(network, main);
@@ -183,12 +185,12 @@ final class Device {
         } else if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
             // the SSID is Android's to give apps with location access only
             String name = "Wi-Fi";
-            int signal = -1;
-            if (caps.getTransportInfo() instanceof WifiInfo info) {
+            WifiInfo info = caps.getTransportInfo() instanceof WifiInfo transport ? transport : null;
+            if (info != null) {
                 String ssid = info.getSSID();
                 if (ssid != null && !ssid.contains("unknown ssid")) name = ssid.replaceAll("^\"|\"$", "");
-                signal = Math.round(wifi.calculateSignalLevel(info.getRssi()) * 100f / Math.max(1, wifi.getMaxSignalLevel()));
             }
+            int signal = Wifi.connectionSignal(info, wifi);
             net.put("kind", "wifi").put("name", name).put("signal", signal >= 0 ? signal : JSONObject.NULL);
         }
         out.put("network", net);
