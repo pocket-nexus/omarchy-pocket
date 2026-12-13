@@ -61,6 +61,18 @@ turns off, waking the Duo Lite returns to your session. Choose **System › Lock
 to require the Omarchy password, or set `idle.lock` in
 `~/.config/omarchy/shell.json` to an idle timeout in seconds.
 
+The bar clock follows Android's time zone. If it differs from `date` in a
+Pocket terminal, check **Date & time** in Android Settings. On a Duo Lite
+without automatic time zone detection, select the time zone manually.
+Automatic clock synchronization can stay on.
+
+## Wi-Fi signal
+
+Android can report Wi-Fi as the default network without attaching a
+`WifiInfo`. In that case the bar reads the current connection's RSSI from
+`WifiManager`. The bar and the connected row in Network use the same scale
+from −100 dBm (0%) to −50 dBm (100%). The other rows use scan results.
+
 ## Launchers on the lower display
 
 The Duo Lite (and the Thor) show a launcher on the lower display too. A launch from there creates the activity on display 2, and a launch while the shell runs moves its task there. `MainActivity` is `singleTask`: starting itself on display 0 only hands the running instance an intent where it is, and its `finish` then removed the app (0.2.0). Now it starts `Relaunch` in a task of its own and removes its task; `Relaunch`, with no window, starts `MainActivity` on display 0 and finishes (`MainActivity.misplaced`, checked in `onCreate`, `onResume`, `onNewIntent` and on a configuration change).
