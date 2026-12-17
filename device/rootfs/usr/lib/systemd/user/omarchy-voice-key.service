@@ -3,6 +3,7 @@
 [Unit]
 Description=Omarchy Pocket Menu-button voice input
 ConditionUser=!@system
+ConditionPathExists=/usr/lib/pocket-rgds/voice-key.py
 After=omarchy-pocketd.service
 
 [Service]
