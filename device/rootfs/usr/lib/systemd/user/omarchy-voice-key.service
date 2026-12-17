@@ -1,0 +1,14 @@
+# The RG DS Plus's Menu button as voice input (voice-key.py): a user unit
+# because it calls omarchy-shell on the deck and omarchy-pocketd's bridge.
+[Unit]
+Description=Omarchy Pocket Menu-button voice input
+ConditionUser=!@system
+After=omarchy-pocketd.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/pocket-rgds/voice-key.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

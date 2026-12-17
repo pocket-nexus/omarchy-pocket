@@ -7,9 +7,9 @@
 // With no parts named, all but asr go; asr (voice input's runtime and model,
 // 120 MB) goes when named. `files` copies every file under
 // device/rootfs/ (not directories) to the same path on the device, reloads
-// systemd and enables omarchy-pocketd for every user. The device keeps its
-// own copies of the stock firmware's modules and its NetworkManager profiles;
-// this touches neither. SSH_OPTS adds options to ssh (e.g. -o HostKeyAlias=...).
+// systemd and enables omarchy-pocketd and omarchy-voice-key for every user.
+// The device keeps its own copies of the stock firmware's modules and its
+// NetworkManager profiles; this touches neither. SSH_OPTS adds options to ssh (e.g. -o HostKeyAlias=...).
 import { $ } from "bun";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -61,8 +61,9 @@ const list = (await $`cd ${stage} && find . -type f`.text()).trim().split("\n").
 console.log(list.map((f) => `  ${f.slice(1)}`).join("\n"));
 
 const restart: string[] = [];
-if (parts.has("files")) restart.push("systemctl daemon-reload", "systemctl --global enable omarchy-pocketd.service", `loginctl enable-linger ${user}`);
+if (parts.has("files")) restart.push("systemctl daemon-reload", "systemctl --global enable omarchy-pocketd.service", "systemctl --global enable omarchy-voice-key.service", `loginctl enable-linger ${user}`);
 if (parts.has("daemon") || parts.has("files")) restart.push(`systemctl --user -M ${user}@ daemon-reload`, `systemctl --user -M ${user}@ restart omarchy-pocketd.service`);
+if (parts.has("files")) restart.push(`systemctl --user -M ${user}@ restart omarchy-voice-key.service`);
 if (parts.has("host") || parts.has("shell") || parts.has("files")) restart.push("systemctl restart omarchy-pocket.service");
 // omarchy-pocketd starts the new one; pidof by its path, since its name and the host's share 15 characters
 if (parts.has("spotify") && !parts.has("daemon")) restart.push("{ kill $(pidof /usr/lib/omarchy-pocket/omarchy-pocket-spotify) 2>/dev/null || true; }");

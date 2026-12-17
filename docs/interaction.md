@@ -33,6 +33,8 @@ To enable Doubao streaming recognition, save the following as `~/.config/omarchy
 
 With credentials configured, each recording streams 16 kHz mono microphone audio to Volcengine. If the service fails to return a final result, the daemon transcribes the full recording locally when the model is installed. The daemon reads the file at the start of each recording. Remove the credentials to return to offline recognition. The default resource is `volc.seedasr.sauc.duration`. Set `doubao.resourceId` to `volc.seedasr.sauc.concurrent` for the concurrency edition. A legacy `appKey` and `accessKey` pair also works.
 
+**On the RG DS Plus the physical Menu button is voice input too** (`device/rootfs/usr/lib/pocket-rgds/voice-key.py`, user unit `omarchy-voice-key.service`): holding it records from the deck's microphone button and letting go stops and types the transcript; two quick presses cancel the recording and send Enter. It reads keyMenu (312) from `ANBERNIC-rk3568-keys`, presses the round microphone button through `omarchy-shell pocket.input tap 31 304` (its centre, `shell/src/deck/geometry.ts`), and cancels a double-press through omarchy-pocketd's bridge. `bun tools/deploy.ts <host> files` installs and enables it.
+
 ## Keys
 
 One keyboard, two ways to type it. The deck types by touch. The gamepad with no shoulder down types the keys a thumb reaches without looking (`shell/src/keys.ts`):

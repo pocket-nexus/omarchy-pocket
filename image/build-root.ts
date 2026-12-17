@@ -156,6 +156,7 @@ systemctl enable omarchy-pocket.service rgds-lid.service rgds-bluetooth.service 
   bluetooth.service avahi-daemon.service systemd-resolved.service power-profiles-daemon.service earlyoom.service omarchy-pocket-zram.service \\
   tailscaled.service omarchy-pocket-tailscale-operator.service
 systemctl --global enable omarchy-pocketd.service
+systemctl --global enable omarchy-voice-key.service
 # the user manager (and omarchy-pocketd) starts at boot, before the shell's session
 install -d /var/lib/systemd/linger && touch /var/lib/systemd/linger/${user}
 systemctl mask NetworkManager-wait-online.service
