@@ -41,25 +41,22 @@ export type CloudConfig = {
  * `volc.seedasr.sauc.concurrent` for the concurrency edition.
  */
 export function cloudConfig(): CloudConfig | null {
-  let file: Record<string, any> = {};
-  for (const path of [process.env.OMARCHY_VOICE_CONFIG, VOICE_CONFIG]) {
-    if (!path) continue;
-    try {
-      file = JSON.parse(readFileSync(path, "utf8"));
-      break;
-    } catch {}
-  }
-  const doubao = (file.doubao ?? {}) as Record<string, any>;
-  const apiKey = process.env.VOLC_ASR_API_KEY || doubao.apiKey || "";
-  const appKey = process.env.VOLC_ASR_APP_KEY || doubao.appKey || "";
-  const accessKey = process.env.VOLC_ASR_ACCESS_KEY || doubao.accessKey || "";
+  let doubao: Record<string, unknown> = {};
+  try {
+    const file = JSON.parse(readFileSync(process.env.OMARCHY_VOICE_CONFIG || VOICE_CONFIG, "utf8"));
+    if (file?.doubao && typeof file.doubao === "object") doubao = file.doubao;
+  } catch {}
+  const setting = (value: unknown) => typeof value === "string" ? value.trim() : "";
+  const apiKey = setting(process.env.VOLC_ASR_API_KEY) || setting(doubao.apiKey);
+  const appKey = setting(process.env.VOLC_ASR_APP_KEY) || setting(doubao.appKey);
+  const accessKey = setting(process.env.VOLC_ASR_ACCESS_KEY) || setting(doubao.accessKey);
   if (!apiKey && !(appKey && accessKey)) return null;
   return {
     apiKey,
     appKey,
     accessKey,
-    resourceId: process.env.VOLC_ASR_RESOURCE_ID || doubao.resourceId || "volc.seedasr.sauc.duration",
-    endpoint: process.env.VOLC_ASR_ENDPOINT || doubao.endpoint || "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async",
+    resourceId: process.env.VOLC_ASR_RESOURCE_ID || setting(doubao.resourceId) || "volc.seedasr.sauc.duration",
+    endpoint: process.env.VOLC_ASR_ENDPOINT || setting(doubao.endpoint) || "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async",
   };
 }
 
@@ -70,21 +67,14 @@ const MSG_FULL_SERVER = 9;
 const MSG_ERROR = 15;
 const FLAG_LAST = 2;
 
-export function frame(msgType: number, flags: number, serialization: number, compression: number, payload: Uint8Array): Uint8Array {
-  const hasSequence = (flags & 1) === 1;
-  const out = new Uint8Array(4 + (hasSequence ? 4 : 0) + 4 + payload.length);
-  out[0] = (1 << 4) | 1; // protocol version 1, header size 4 bytes
+export function frame(msgType: number, flags: 0 | 2, serialization: number, compression: number, payload: Uint8Array): Uint8Array {
+  // Client requests use unsequenced packets (flags 0, or 2 for the final audio).
+  const out = new Uint8Array(8 + payload.length);
+  out[0] = 0x11;
   out[1] = (msgType << 4) | flags;
   out[2] = (serialization << 4) | compression;
-  out[3] = 0;
-  const view = new DataView(out.buffer);
-  let at = 4;
-  if (hasSequence) {
-    view.setInt32(at, -1, false);
-    at += 4;
-  }
-  view.setUint32(at, payload.length, false);
-  out.set(payload, at + 4);
+  new DataView(out.buffer).setUint32(4, payload.length, false);
+  out.set(payload, 8);
   return out;
 }
 
@@ -92,26 +82,23 @@ export type CloudReply = { text?: string; last?: boolean; error?: string };
 
 export function parseReply(data: Uint8Array): CloudReply {
   if (data.length < 4) return { error: "short reply" };
-  const headerSize = Math.max(1, data[0]! & 0x0f) * 4;
+  const headerSize = (data[0]! & 0x0f) * 4;
+  if (data[0]! >> 4 !== 1 || !headerSize) return { error: "unexpected doubao asr header" };
   const type = data[1]! >> 4;
   const flags = data[1]! & 0x0f;
   const serialization = data[2]! >> 4;
   const compression = data[2]! & 0x0f;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const isError = type === MSG_ERROR;
   let at = headerSize;
-  if (flags & 1) at += 4; // sequence number present
+  if (isError || (flags & 1)) at += 4; // error code or sequence number
   if (at + 4 > data.length) return { error: "short reply header" };
-  let size = view.getUint32(at, false);
+  const size = view.getUint32(at, false);
   at += 4;
-  if (type === MSG_ERROR) {
-    if (at + 8 > data.length) return { error: "doubao asr error frame" };
-    const code = view.getUint32(at, false);
-    at += 8;
-    const payload = data.subarray(at, Math.min(data.length, at + size));
-    return { error: `doubao asr error ${code}: ${new TextDecoder().decode(payload).slice(0, 300)}` };
-  }
-  if (type !== MSG_FULL_SERVER || serialization !== 1 || at > data.length) return { error: "unexpected doubao asr reply" };
-  let payload = data.subarray(at, Math.min(data.length, at + size));
+  if (size !== data.length - at) return { error: "invalid doubao asr payload size" };
+  if (!isError && (type !== MSG_FULL_SERVER || serialization !== 1)) return { error: "unexpected doubao asr reply" };
+  if (compression > 1) return { error: "unsupported doubao asr compression" };
+  let payload = data.subarray(at);
   if (compression === 1) {
     try {
       payload = new Uint8Array(gunzipSync(payload));
@@ -119,13 +106,16 @@ export function parseReply(data: Uint8Array): CloudReply {
       return { error: "doubao asr gunzip failed" };
     }
   }
+  const message = new TextDecoder().decode(payload);
+  if (isError) return { error: `doubao asr error ${view.getUint32(headerSize, false)}: ${message.slice(0, 300)}` };
   let json: Record<string, any>;
   try {
-    json = JSON.parse(new TextDecoder().decode(payload));
+    json = JSON.parse(message);
+    if (!json || typeof json !== "object") return { error: "doubao asr bad json" };
   } catch {
     return { error: "doubao asr bad json" };
   }
-  if (typeof json.code === "number" && json.code !== 0) return { error: `doubao asr code ${json.code}: ${json.message ?? ""}` };
+  if (typeof json.code === "number" && json.code !== 0 && json.code !== 20000000) return { error: `doubao asr code ${json.code}: ${json.message ?? ""}` };
   if (typeof json.error === "string") return { error: json.error };
   const text = typeof json.result?.text === "string" ? json.result.text : undefined;
   return { text, last: (flags & FLAG_LAST) !== 0 || json.is_last_package === true };
@@ -134,174 +124,103 @@ export function parseReply(data: Uint8Array): CloudReply {
 /** One streaming recognition session for one press of the mic button. */
 class DoubaoSession {
   private ws: WebSocket | null = null;
-  private opened = false;
   private queue: Uint8Array[] = [];
-  private ready: Promise<void>;
-  private text = "";
-  private failure: Error | null = null;
-  private finished = false;
+  private timer?: ReturnType<typeof setTimeout>;
   private lastSent = false;
-  private settle!: (text: string) => void;
-  private fail!: (error: Error) => void;
-  private done: Promise<string>;
+  private finished = false;
+  private text = "";
+  private resolve!: (text: string) => void;
+  private reject!: (error: Error) => void;
+  private done = new Promise<string>((resolve, reject) => {
+    this.resolve = resolve;
+    this.reject = reject;
+  });
 
-  constructor(private cfg: CloudConfig) {
-    this.done = new Promise<string>((resolve, reject) => {
-      this.settle = resolve;
-      this.fail = reject;
-    });
-    this.done.catch(() => {});
-    this.ready = this.open();
-  }
-
-  private open(): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      let opened = false;
-      const broken = (error: Error) => {
-        if (!this.failure) this.failure = error;
-        if (!opened) {
-          opened = true;
-          reject(error);
-        }
-        this.finishError(error);
-      };
-      try {
-        const headers: Record<string, string> = {
-          "X-Api-Resource-Id": this.cfg.resourceId,
-          "X-Api-Request-Id": crypto.randomUUID(),
-          "X-Api-Connect-Id": crypto.randomUUID(),
-        };
-        if (this.cfg.apiKey) headers["X-Api-Key"] = this.cfg.apiKey;
-        else {
-          headers["X-Api-App-Key"] = this.cfg.appKey;
-          headers["X-Api-Access-Key"] = this.cfg.accessKey;
-        }
-        const ws = new WebSocket(this.cfg.endpoint, { headers } as any);
-        this.ws = ws;
-        ws.binaryType = "arraybuffer";
-        const timer = setTimeout(() => {
-          try {
-            ws.close();
-          } catch {}
-          broken(new Error("doubao asr connect timed out"));
-        }, 6000);
-        ws.onopen = () => {
-          clearTimeout(timer);
-          const payload = {
-            user: { uid: "rgds", platform: "Linux" },
-            audio: { format: "pcm", codec: "raw", rate: RATE, bits: 16, channel: 1 },
-            request: {
-              model_name: "bigmodel",
-              enable_itn: true,
-              enable_punc: true,
-              enable_ddc: true,
-              result_type: "full",
-            },
-          };
-          ws.send(frame(MSG_FULL_CLIENT, 0, 1, 0, new TextEncoder().encode(JSON.stringify(payload))));
-          this.opened = true;
-          for (const audio of this.queue) ws.send(frame(MSG_AUDIO_ONLY, 0, 0, 0, audio));
-          this.queue = [];
-          if (!opened) {
-            opened = true;
-            resolve();
-          }
-        };
-        ws.onmessage = (event) => {
-          try {
-            const bytes = event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : new Uint8Array((event.data as ArrayBufferView).buffer, (event.data as ArrayBufferView).byteOffset, (event.data as ArrayBufferView).byteLength);
-            const reply = parseReply(bytes);
-            if (reply.error) {
-              broken(new Error(reply.error));
-              return;
-            }
-            if (typeof reply.text === "string" && reply.text) this.text = reply.text;
-            if (reply.last) {
-              try {
-                ws.close();
-              } catch {}
-              this.finishText(this.text.trim());
-            }
-          } catch (error) {
-            broken(error instanceof Error ? error : new Error(String(error)));
-          }
-        };
-        ws.onerror = () => broken(new Error("doubao asr websocket error"));
-        ws.onclose = () => {
-          clearTimeout(timer);
-          if (!opened) {
-            opened = true;
-            reject(this.failure ?? new Error("doubao asr closed before ready"));
-            return;
-          }
-          if (this.lastSent) this.finishText(this.text.trim());
-          else if (!this.finished) this.finishError(this.failure ?? new Error("doubao asr closed"));
-        };
-      } catch (error) {
-        broken(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
-  }
-
-  private finishText(text: string) {
-    if (this.finished) return;
-    this.finished = true;
-    this.settle(text);
-  }
-
-  private finishError(error: Error) {
-    if (this.finished) return;
-    this.finished = true;
-    this.fail(error);
-  }
-
-  /** Queues or streams one chunk of mono s16le PCM. */
-  feed(pcm: Uint8Array) {
-    if (this.finished || this.failure) return;
-    const copy = new Uint8Array(pcm);
-    if (this.opened && this.ws?.readyState === WebSocket.OPEN) {
-      try {
-        this.ws.send(frame(MSG_AUDIO_ONLY, 0, 0, 0, copy));
-      } catch {}
-    } else this.queue.push(copy);
-  }
-
-  /** Sends the remaining audio as the last packet and waits for the final text. */
-  async finish(remainder: Uint8Array, timeoutMs = 8000): Promise<string> {
+  constructor(cfg: CloudConfig) {
+    // A connection may fail while arecord is still running, before finish awaits it.
+    void this.done.catch(() => {});
+    const headers: Record<string, string> = {
+      "X-Api-Resource-Id": cfg.resourceId,
+      "X-Api-Request-Id": crypto.randomUUID(),
+      "X-Api-Connect-Id": crypto.randomUUID(),
+    };
+    if (cfg.apiKey) headers["X-Api-Key"] = cfg.apiKey;
+    else {
+      headers["X-Api-App-Key"] = cfg.appKey;
+      headers["X-Api-Access-Key"] = cfg.accessKey;
+    }
     try {
-      await this.ready;
+      this.ws = new WebSocket(cfg.endpoint, { headers });
     } catch (error) {
-      throw this.failure ?? (error instanceof Error ? error : new Error(String(error)));
+      this.close(error instanceof Error ? error : new Error(String(error)));
+      return;
     }
-    if (this.failure) throw this.failure;
-    if (!this.finished && !this.lastSent) {
-      this.lastSent = true;
-      try {
-        this.ws!.send(frame(MSG_AUDIO_ONLY, FLAG_LAST, 0, 0, new Uint8Array(remainder)));
-      } catch {
-        this.finishError(new Error("doubao asr send failed"));
+    const ws = this.ws;
+    this.timer = setTimeout(() => this.close(new Error("doubao asr connect timed out")), 6000);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      if (this.finished) return;
+      clearTimeout(this.timer);
+      const payload = {
+        user: { uid: "rgds", platform: "Linux" },
+        audio: { format: "pcm", codec: "raw", rate: RATE, bits: 16, channel: 1 },
+        request: { model_name: "bigmodel", enable_itn: true, enable_punc: true, enable_ddc: true, result_type: "full" },
+      };
+      this.send(frame(MSG_FULL_CLIENT, 0, 1, 0, new TextEncoder().encode(JSON.stringify(payload))));
+      for (const packet of this.queue) this.send(packet);
+      this.queue = [];
+    };
+    ws.onmessage = (event) => {
+      if (this.finished) return;
+      const reply = parseReply(new Uint8Array(event.data));
+      if (reply.error !== undefined) return this.close(new Error(reply.error));
+      if (reply.text !== undefined) this.text = reply.text;
+      if (reply.last) {
+        if (!this.lastSent) return this.close(new Error("doubao asr ended before the last audio packet"));
+        this.resolve(this.text.trim());
+        this.dispose();
       }
-    }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const timeout = new Promise<string>((resolve, reject) => {
-      timer = setTimeout(() => {
-        if (this.text.trim()) resolve(this.text.trim());
-        else reject(new Error("doubao asr timed out"));
-      }, timeoutMs);
-    });
+    };
+    ws.onerror = () => this.close(new Error("doubao asr websocket error"));
+    ws.onclose = () => this.close(new Error("doubao asr closed before the final reply"));
+  }
+
+  private send(packet: Uint8Array) {
+    if (this.finished) return;
     try {
-      return await Promise.race([this.done, timeout]);
-    } finally {
-      if (timer) clearTimeout(timer);
-      this.close();
+      this.ws!.send(packet);
+      if (packet[1] === ((MSG_AUDIO_ONLY << 4) | FLAG_LAST)) {
+        this.lastSent = true;
+        this.timer = setTimeout(() => this.close(new Error("doubao asr final reply timed out")), 8000);
+      }
+    } catch {
+      this.close(new Error("doubao asr send failed"));
     }
   }
 
-  close() {
+  feed(pcm: Uint8Array, last = false) {
+    if (this.finished) return;
+    const packet = frame(MSG_AUDIO_ONLY, last ? FLAG_LAST : 0, 0, 0, pcm);
+    if (this.ws?.readyState === WebSocket.CONNECTING) this.queue.push(packet);
+    else this.send(packet);
+  }
+
+  finish(remainder: Uint8Array): Promise<string> {
+    this.feed(remainder, true);
+    return this.done;
+  }
+
+  close(error = new Error("doubao asr cancelled")) {
+    if (this.finished) return;
+    this.reject(error);
+    this.dispose();
+  }
+
+  private dispose() {
     this.finished = true;
-    try {
-      this.ws?.close();
-    } catch {}
+    clearTimeout(this.timer);
+    this.queue = [];
+    if (this.ws && this.ws.readyState < WebSocket.CLOSING) this.ws.close();
   }
 }
 
@@ -328,6 +247,12 @@ class Recognizer {
   private ready: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
+  constructor(private dir: string) {}
+
+  available() {
+    return existsSync(`${this.dir}/pocket-asr`) && existsSync(`${this.dir}/model/model.int8.onnx`);
+  }
+
   private nextLine(): Promise<string | null> {
     const line = this.lines.buffered.shift();
     if (line !== undefined) return Promise.resolve(line);
@@ -336,11 +261,11 @@ class Recognizer {
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
-    const child = Bun.spawn(["nice", "-n", "5", `${ASR}/pocket-asr`, `${ASR}/model`], {
+    const child = Bun.spawn(["nice", "-n", "5", `${this.dir}/pocket-asr`, `${this.dir}/model`], {
       stdin: "pipe",
       stdout: "pipe",
       stderr: "ignore",
-      env: { ...process.env, LD_LIBRARY_PATH: `${ASR}/lib` },
+      env: { ...process.env, LD_LIBRARY_PATH: `${this.dir}/lib` },
     });
     this.child = child;
     this.lines = { buffered: [], waiting: null };
@@ -383,6 +308,9 @@ class Recognizer {
   }
 
   async decode(samples: Int16Array): Promise<string> {
+    // A cloud fallback can reuse an idle local model without calling warm().
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
     await this.start();
     const child = this.child;
     if (!child) throw new Error("the recognizer exited");
@@ -392,7 +320,6 @@ class Recognizer {
     child.stdin.flush();
     const line = await this.nextLine();
     if (line === null) throw new Error("the recognizer exited");
-    if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => this.stop(), IDLE_MS);
     return line.trim();
   }
@@ -407,41 +334,57 @@ class Recognizer {
 }
 
 export class Voice {
-  private recognizer = new Recognizer();
-  private cloud: DoubaoSession | null = null;
+  private recognizer: Recognizer;
+  private starting: Promise<void> | null = null;
   private recording: {
     child: Bun.Subprocess<"ignore", "pipe", "ignore">;
     chunks: Int16Array[];
     done: Promise<void>;
     count: number;
+    cloud: DoubaoSession | null;
+    ending: boolean;
+    cancelled: boolean;
     cloudAcc: Int16Array;
     cloudFill: number;
   } | null = null;
-  private decoding = false;
 
-  constructor(private report: (state: VoiceReport) => void) {}
-
-  private localAvailable() {
-    return existsSync(`${ASR}/pocket-asr`) && existsSync(`${ASR}/model/model.int8.onnx`);
+  constructor(private report: (state: VoiceReport) => void, asrDir = ASR) {
+    this.recognizer = new Recognizer(asrDir);
   }
 
   available() {
-    if (cloudConfig()) return true;
-    return this.localAvailable();
+    return !!cloudConfig() || this.recognizer.available();
   }
 
   async start(): Promise<void> {
-    if (this.recording || this.decoding) return;
+    if (this.starting) return this.starting;
+    if (this.recording) return;
+    this.starting = this.begin();
+    try {
+      await this.starting;
+    } finally {
+      this.starting = null;
+    }
+  }
+
+  private async begin(): Promise<void> {
     const cloud = cloudConfig();
-    if (!cloud && !this.localAvailable()) throw new Error("The voice model is not installed");
-    this.cloud?.close();
-    this.cloud = cloud ? new DoubaoSession(cloud) : null;
+    if (!cloud && !this.recognizer.available()) throw new Error("The voice model is not installed");
     await amixer("cset", "name=Capture MIC Path", "Main Mic");
-    await amixer("sset", "MIC Boost Gain", BOOST);
-    if (!this.cloud) this.recognizer.warm();
-    const child = Bun.spawn(["arecord", "-q", "-D", "hw:0,0", "-f", "S16_LE", "-c", "2", "-r", String(RATE), "-t", "raw", "-d", String(MAX_SECONDS)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    let child: Bun.Subprocess<"ignore", "pipe", "ignore">;
+    try {
+      await amixer("sset", "MIC Boost Gain", BOOST);
+      if (!cloud) this.recognizer.warm();
+      child = Bun.spawn(["arecord", "-q", "-D", "hw:0,0", "-f", "S16_LE", "-c", "2", "-r", String(RATE), "-t", "raw", "-d", String(MAX_SECONDS)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    } catch (error) {
+      await amixer("cset", "name=Capture MIC Path", "MIC OFF");
+      throw error;
+    }
     const chunks: Int16Array[] = [];
-    const recording = { child, chunks, count: 0, cloudAcc: new Int16Array(CLOUD_PACKET), cloudFill: 0, done: Promise.resolve() };
+    const recording = {
+      child, chunks, count: 0, done: Promise.resolve(), ending: false, cancelled: false,
+      cloud: cloud ? new DoubaoSession(cloud) : null, cloudAcc: new Int16Array(CLOUD_PACKET), cloudFill: 0,
+    };
     this.recording = recording;
     this.report({ state: "listening", level: 0 });
     recording.done = (async () => {
@@ -466,8 +409,7 @@ export class Voice {
         }
         chunks.push(left);
         recording.count += frames;
-        const session = this.cloud;
-        if (session && this.recording === recording) {
+        if (recording.cloud && !recording.cancelled) {
           let from = 0;
           while (from < left.length) {
             const take = Math.min(CLOUD_PACKET - recording.cloudFill, left.length - from);
@@ -475,13 +417,13 @@ export class Voice {
             recording.cloudFill += take;
             from += take;
             if (recording.cloudFill === CLOUD_PACKET) {
-              session.feed(new Uint8Array(recording.cloudAcc.buffer, recording.cloudAcc.byteOffset, recording.cloudFill * 2));
+              recording.cloud.feed(new Uint8Array(recording.cloudAcc.buffer, recording.cloudAcc.byteOffset, recording.cloudFill * 2));
               recording.cloudFill = 0;
             }
           }
         }
         const now = Date.now();
-        if (this.recording === recording && now - lastReport >= 100) {
+        if (!recording.ending && now - lastReport >= 100) {
           lastReport = now;
           this.report({ state: "listening", level: Math.min(1, peak / 12000) });
         }
@@ -489,72 +431,70 @@ export class Voice {
     })();
     // arecord reached its limit: what it heard still counts
     void child.exited.then(() => {
-      if (this.recording === recording) this.onLimit?.();
+      if (!recording.ending) this.onLimit?.();
     });
   }
 
   /** Called when a recording ends at MAX_SECONDS. */
   onLimit: (() => void) | null = null;
 
-  private async endRecording(): Promise<{ samples: Int16Array; remainder: Uint8Array }> {
-    const recording = this.recording;
-    if (!recording) return { samples: new Int16Array(0), remainder: new Uint8Array(0) };
-    this.recording = null;
-    recording.child.kill();
-    await recording.child.exited;
-    await recording.done;
-    await amixer("cset", "name=Capture MIC Path", "MIC OFF");
-    const all = new Int16Array(recording.count);
-    let at = 0;
-    for (const chunk of recording.chunks) {
-      all.set(chunk, at);
-      at += chunk.length;
-    }
-    const remainder = recording.cloudFill > 0 ? new Uint8Array(recording.cloudAcc.buffer.slice(0, recording.cloudFill * 2)) : new Uint8Array(0);
-    return { samples: all, remainder };
-  }
-
   /** Ends the recording and returns what was said; "" when nothing was. */
-  async stop(): Promise<string> {
-    const { samples, remainder } = await this.endRecording();
-    if (samples.length < SHORTEST) {
-      this.cloud?.close();
-      this.cloud = null;
-      this.report({ state: "idle", level: 0 });
-      return "";
-    }
-    const session = this.cloud;
-    this.cloud = null;
-    this.decoding = true;
-    this.report({ state: "decoding", level: 0 });
-    try {
-      if (session) {
-        try {
-          return await session.finish(remainder);
-        } catch (error) {
-          // No cloud result: use the on-device model when it is there.
-          if (!this.localAvailable()) throw error;
-        }
-      }
-      condition(samples);
-      return await this.recognizer.decode(samples);
-    } finally {
-      this.decoding = false;
-      this.report({ state: "idle", level: 0 });
-    }
+  stop(): Promise<string> {
+    return this.endRecording(false);
   }
 
   async cancel() {
-    this.cloud?.close();
-    this.cloud = null;
-    await this.endRecording();
-    this.report({ state: "idle", level: 0 });
+    await this.endRecording(true);
+  }
+
+  private async endRecording(cancel: boolean): Promise<string> {
+    if (this.starting) await this.starting;
+    const recording = this.recording;
+    if (!recording) return "";
+    if (cancel) {
+      recording.cancelled = true;
+      recording.cloud?.close();
+    }
+    if (recording.ending) return "";
+    recording.ending = true;
+    try {
+      try {
+        recording.child.kill();
+        await recording.child.exited;
+        await recording.done;
+      } finally {
+        await amixer("cset", "name=Capture MIC Path", "MIC OFF");
+      }
+      if (recording.cancelled || recording.count < SHORTEST) return "";
+      this.report({ state: "decoding", level: 0 });
+      if (recording.cloud) {
+        try {
+          const remainder = new Uint8Array(recording.cloudAcc.buffer, 0, recording.cloudFill * 2);
+          const text = await recording.cloud.finish(remainder);
+          return recording.cancelled ? "" : text;
+        } catch (error) {
+          if (recording.cancelled) return "";
+          if (!this.recognizer.available()) throw error;
+        }
+      }
+      const samples = new Int16Array(recording.count);
+      let at = 0;
+      for (const chunk of recording.chunks) {
+        samples.set(chunk, at);
+        at += chunk.length;
+      }
+      condition(samples);
+      const text = await this.recognizer.decode(samples);
+      return recording.cancelled ? "" : text;
+    } finally {
+      recording.cloud?.close();
+      this.recording = null;
+      this.report({ state: "idle", level: 0 });
+    }
   }
 
   shutdown() {
-    this.cloud?.close();
-    this.cloud = null;
-    this.recording?.child.kill();
+    void this.cancel().catch(() => {});
     this.recognizer.stop();
   }
 }
