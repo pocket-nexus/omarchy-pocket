@@ -38,6 +38,8 @@ export type Request =
   | { id: number; method: "voiceStop" }
   /** Closes the microphone and forgets what it heard. */
   | { id: number; method: "voiceCancel" }
+  /** A physical Menu gesture. Its release or cancellation applies only to that press. */
+  | { id: number; method: "voiceKey"; action: "start" | "stop" | "cancel"; press: string }
   /** The shell's answer to a `shell` event: whether it ran the call, and
    *  what the call printed. */
   | { id: number; method: "answer"; call: number; handled: boolean; output?: string }
@@ -400,7 +402,7 @@ export interface SystemState {
 export type Event =
   /** Voice input's state; `level` is the microphone's peak, 0 to 1, while listening. */
   | { event: "voice"; state: "listening" | "decoding" | "idle"; level: number }
-  /** A recording that reached its limit, recognized: what `voiceStop` would have returned. */
+  /** Recognized text from the physical Menu key or a recording that reached its limit. */
   | { event: "voiceText"; text: string }
   /** Sent first on every bridge connection: what the shell knew of an
    *  earlier daemon (terminals, atlases) may be gone. */

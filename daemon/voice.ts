@@ -337,6 +337,7 @@ export class Voice {
   private recognizer: Recognizer;
   private starting: Promise<void> | null = null;
   private recording: {
+    press?: string;
     child: Bun.Subprocess<"ignore", "pipe", "ignore">;
     chunks: Int16Array[];
     done: Promise<void>;
@@ -356,10 +357,10 @@ export class Voice {
     return !!cloudConfig() || this.recognizer.available();
   }
 
-  async start(): Promise<void> {
+  async start(press?: string): Promise<void> {
     if (this.starting) return this.starting;
     if (this.recording) return;
-    this.starting = this.begin();
+    this.starting = this.begin(press);
     try {
       await this.starting;
     } finally {
@@ -367,7 +368,7 @@ export class Voice {
     }
   }
 
-  private async begin(): Promise<void> {
+  private async begin(press?: string): Promise<void> {
     const cloud = cloudConfig();
     if (!cloud && !this.recognizer.available()) throw new Error("The voice model is not installed");
     await amixer("cset", "name=Capture MIC Path", "Main Mic");
@@ -382,7 +383,7 @@ export class Voice {
     }
     const chunks: Int16Array[] = [];
     const recording = {
-      child, chunks, count: 0, done: Promise.resolve(), ending: false, cancelled: false,
+      press, child, chunks, count: 0, done: Promise.resolve(), ending: false, cancelled: false,
       cloud: cloud ? new DoubaoSession(cloud) : null, cloudAcc: new Int16Array(CLOUD_PACKET), cloudFill: 0,
     };
     this.recording = recording;
@@ -439,18 +440,18 @@ export class Voice {
   onLimit: (() => void) | null = null;
 
   /** Ends the recording and returns what was said; "" when nothing was. */
-  stop(): Promise<string> {
-    return this.endRecording(false);
+  stop(press?: string): Promise<string> {
+    return this.endRecording(false, press);
   }
 
-  async cancel() {
-    await this.endRecording(true);
+  async cancel(press?: string) {
+    await this.endRecording(true, press);
   }
 
-  private async endRecording(cancel: boolean): Promise<string> {
+  private async endRecording(cancel: boolean, press?: string): Promise<string> {
     if (this.starting) await this.starting;
     const recording = this.recording;
-    if (!recording) return "";
+    if (!recording || (press !== undefined && recording.press !== press)) return "";
     if (cancel) {
       recording.cancelled = true;
       recording.cloud?.close();

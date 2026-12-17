@@ -130,32 +130,36 @@ test("condition removes DC offset and lifts speech to a stable peak; silence sta
 });
 
 /** Release the final stereo frames only after stop signals the recorder. */
-function captureFixture() {
+function captureFixture(onRecorder?: (end: () => void) => void) {
   const stereo = (frames: number, left: number) => {
     const data = Buffer.alloc(frames * 4);
     for (let i = 0; i < frames; i++) data.writeInt16LE(left, i * 4);
     return data;
   };
-  let pipe: ReadableStreamDefaultController<Uint8Array>;
-  const stdout = new ReadableStream<Uint8Array>({
-    start(controller) {
-      pipe = controller;
-      controller.enqueue(stereo(6400, 1));
-    },
-  });
-  const exit = Promise.withResolvers<number>();
-  const recorder = {
-    stdout, exited: exit.promise,
-    kill() {
+  function recorder() {
+    let pipe: ReadableStreamDefaultController<Uint8Array>;
+    const stdout = new ReadableStream<Uint8Array>({
+      start(controller) {
+        pipe = controller;
+        controller.enqueue(stereo(6400, 1));
+      },
+    });
+    const exit = Promise.withResolvers<number>();
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
       pipe.enqueue(stereo(479, 2));
       pipe.close();
       exit.resolve(0);
-    },
-  };
+    };
+    onRecorder?.(end);
+    return { stdout, exited: exit.promise, kill: end };
+  }
   const spawn = Bun.spawn;
   spyOn(Bun, "spawn").mockImplementation(((argv: string[], options: Parameters<typeof Bun.spawn>[1]) => {
     if (argv[0] === "amixer") return { exited: Promise.resolve(0) };
-    if (argv[0] === "arecord") return recorder;
+    if (argv[0] === "arecord") return recorder();
     return spawn(argv, options);
   }) as typeof Bun.spawn);
   mkdirSync(join(dir, "model"));
@@ -271,5 +275,43 @@ test("without credentials, voiceStop uses the installed local recognizer", async
     expect(await voice.stop()).toBe("local 6879");
   } finally {
     voice.shutdown();
+  }
+});
+
+test("a Menu press during touch dictation cannot stop or cancel the touch recording", async () => {
+  const voice = captureFixture();
+  try {
+    const touch = voice.start();
+    await voice.start("menu");
+    await touch;
+    await voice.cancel("menu");
+    expect(await voice.stop("menu")).toBe("");
+    expect(await voice.stop()).toBe("local 6879");
+  } finally {
+    voice.shutdown();
+  }
+});
+
+test("release after the recording limit cannot stop the next recording", async () => {
+  let end!: () => void;
+  const voice = captureFixture(stop => { end = stop; });
+  const server = cloudFixture((ws, packet) => {
+    if (packet[1] === 0x22) ws.send(serverReply({ result: { text: "final" } }, 3));
+  });
+  const limited = Promise.withResolvers<string>();
+  voice.onLimit = () => void voice.stop().then(limited.resolve, limited.reject);
+  try {
+    await voice.start("previous");
+    end();
+    expect(await limited.promise).toBe("final");
+    const start = voice.start("current");
+    expect(await voice.stop("previous")).toBe("");
+    await start;
+    await voice.cancel("previous");
+    expect(await voice.stop("current")).toBe("final");
+    expect(await voice.stop("current")).toBe("");
+  } finally {
+    voice.shutdown();
+    void server.stop(true);
   }
 });

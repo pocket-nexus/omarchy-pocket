@@ -317,6 +317,20 @@ async function handle(socket: Socket<Peer>, request: Request) {
       case "voiceStop":
         result = await voice.stop();
         break;
+      case "voiceKey": {
+        const { action, press } = request;
+        if (typeof press !== "string" || !press) throw new Error("missing Menu press ID");
+        if (action === "start") await voice.start(press);
+        else if (action === "cancel") await voice.cancel(press);
+        else if (action === "stop") {
+          // Release the key reader immediately, even when local recognition takes seconds.
+          void voice.stop(press).then(text => {
+            if (text) broadcast({ event: "voiceText", text });
+          }).catch(error => log("voice key:", error));
+        } else throw new Error("unknown voice key action");
+        result = null;
+        break;
+      }
       case "voiceCancel":
         await voice.cancel();
         result = null;

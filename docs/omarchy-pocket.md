@@ -257,6 +257,7 @@ Measured on the device, and matching the stock firmware's SDL mapping (`gamecont
 | L1 / R1 | 308 / 309 | LTRIGGER / RTRIGGER |
 | L2 / R2 | 314 / 315 | ZL / ZR |
 | Select / Start | 310 / 311 | SELECT / START |
+| Menu | 312 on `ANBERNIC-rk3568-keys` | `omarchy-voice-key.service`: hold to record voice input, double-press to send |
 | D-pad | ABS_HAT0X / ABS_HAT0Y | UP / DOWN / LEFT / RIGHT |
 | Power | 116 on `rk805 pwrkey` | logind |
 | Lid close / open | 110 / 111 on `rk805 pwrkey` | `rgds-lid.service` |
