@@ -1,7 +1,7 @@
 // Voice input from the deck's round microphone button: one press opens the
 // microphone, the next closes it, and what was said types into what has the keys
 // (focus.ts), as a keyboard would. The words come from omarchy-pocketd (daemon/
-// voice.ts), recognized on the device with no network.
+// voice.ts), recognized locally by default or through the configured speech service.
 import { createSignal } from "solid-js";
 import { onEvent, request } from "../bridge.ts";
 import { keySink } from "../focus.ts";

@@ -23,7 +23,15 @@ What the deck never does: it never shows a window's own controls, never mirrors 
 
 ## Voice input
 
-The round microphone button opens the RK817's main microphone; the next press closes it, and the words type into what has the keys. A touch app with no field open shows them in a notice. **Recognition runs on the device with no network and no open port**: `daemon/voice.ts` records through `arecord` and sends the samples over a pipe to `pocket-asr` (`daemon/asr/pocket-asr.c`), which holds sherpa-onnx's 80 MB `paraformer-zh-small` model for Mandarin and English. The recognizer takes **157 MB of RSS**, starts with the first recording and exits 5 minutes after the last. The capture path is off except during a recording, and a recording ends at 60 s. `bun tools/build.ts asr` gathers the runtime and the model; `bun tools/deploy.ts <host> asr` installs them.
+The round microphone button opens the RK817's main microphone; the next press closes it, and the words type into what has the keys. A touch app with no field open shows them in a notice. **By default, recognition runs on the device.** `daemon/voice.ts` records through `arecord` and sends the samples over a pipe to `pocket-asr` (`daemon/asr/pocket-asr.c`), which holds sherpa-onnx's 80 MB `paraformer-zh-small` model for Mandarin and English. The recognizer takes **157 MB of RSS**, starts with the first recording and exits 5 minutes after the last. The capture path is off except during a recording, and a recording ends at 60 s. `bun tools/build.ts asr` gathers the runtime and the model; `bun tools/deploy.ts <host> asr` installs them.
+
+To enable Doubao streaming recognition, save the following as `~/.config/omarchy-pocket/voice.json` with permissions `0600` for the account running the daemon.
+
+```json
+{ "doubao": { "apiKey": "<Volcengine API key>" } }
+```
+
+With credentials configured, each recording streams 16 kHz mono microphone audio to Volcengine. If the service fails to return a final result, the daemon transcribes the full recording locally when the model is installed. The daemon reads the file at the start of each recording. Remove the credentials to return to offline recognition. The default resource is `volc.seedasr.sauc.duration`. Set `doubao.resourceId` to `volc.seedasr.sauc.concurrent` for the concurrency edition. A legacy `appKey` and `accessKey` pair also works.
 
 ## Keys
 
