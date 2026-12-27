@@ -5,9 +5,10 @@
 // that app's `net.poll()` and `net.take()`.
 //
 // A URL on companion.pocket goes to the service it names, as Pocket Companion
-// answers a console's request on a Mac: PocketJS's own providers
-// (vendor/pocket-hub/tools/companion/services: x, discord, youtube, store,
-// podcasts, maps, homeassistant) and this daemon's spotify (spotify.ts), their
+// answers a console's request on a Mac: the applets' own services (discord,
+// podcasts, youtube: applet-services.ts), X and the applets' settings
+// (vendor/pocket-hub/tools/companion/services: x, store), and this daemon's
+// images, appstore (appstore.ts) and spotify (spotify.ts), their
 // files under ~/.local/share/omarchy-pocket/companion/services/<name>/ (the
 // Mac's `services/x/session.json`, `services/discord/token` copied there
 // sign this device in), with X's avatars and photos scaled by ffmpeg (the
@@ -25,7 +26,9 @@ import { join } from "node:path";
 import { NET_ERROR } from "../vendor/pocketjs/contracts/spec/net.ts";
 import { NetFailure, normalizeNetRequest, performNet, type NetResponse } from "./fetch.ts";
 import { bytesResponse, jsonResponse, SERVICE_FACTORIES, ServiceHost, type ServiceProvider } from "../vendor/pocket-hub/tools/companion/services.ts";
+import { createStoreService } from "../vendor/pocket-hub/tools/companion/services/store.ts";
 import { createXService } from "../vendor/pocket-hub/tools/companion/services/x.ts";
+import { APPLET_SERVICES } from "./applet-services.ts";
 import { createSpotifyService, signedInBefore } from "./spotify.ts";
 import { createLodyProvider } from "../vendor/pocket-lody/service/provider.ts";
 import { ANDROID, androidCommand } from "./android.ts";
@@ -114,10 +117,10 @@ export class AppNet {
   constructor(private readonly home: string, private readonly log: (...parts: unknown[]) => void) {
     const storeDir = join(home, ".local", "share", "omarchy-pocket", "companion");
     mkdirSync(join(storeDir, "services"), { recursive: true, mode: 0o700 });
-    // the providers as Pocket Hub has them, but for the ones below
-    for (const [name, factory] of Object.entries(SERVICE_FACTORIES)) SERVICE_FACTORIES[name] = (context) => currentPictures(factory(context));
-    // text is drawn from the system font (host/src/font.rs): no applet asks for glyphs
-    delete SERVICE_FACTORIES.glyphs;
+    // the services of this device, in place of the ones vendor/pocket-hub starts with
+    for (const name of Object.keys(SERVICE_FACTORIES)) delete SERVICE_FACTORIES[name];
+    Object.assign(SERVICE_FACTORIES, APPLET_SERVICES);
+    SERVICE_FACTORIES.store = createStoreService;
     SERVICE_FACTORIES.x = (context) => currentPictures(createXService(context, { decodeAvatar: ffmpegAvatar, decodeMedia: ffmpegImage }));
     // what an install or a removal changes is read again at the next request
     SERVICE_FACTORIES.images = () => imagesService(pictureCache(home, "images"));

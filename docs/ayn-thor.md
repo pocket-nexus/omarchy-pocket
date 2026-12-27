@@ -133,7 +133,7 @@ The Network panel is PocketJS's `system.wifi` ([omarchy-pocket.md](omarchy-pocke
 
 | Built | Left out |
 |---|---|
-| Discord, GitHub, Hacker News, Home Assistant, Maps, Podcasts, Weather, X, YouTube | the Store and Spotify (omarchy-pocket's: the Store installs the RG DS Plus's variants, Spotify's speaker plays into PipeWire); Notes, Photos and Camera (capabilities the profile lacks) |
+| Discord, GitHub, Hacker News, Maps, Podcasts, Weather, X, YouTube | the Store and Spotify (omarchy-pocket's: the Store installs the RG DS Plus's variants, Spotify's speaker plays into PipeWire); Notes, Photos and Camera (capabilities the profile lacks) |
 
 **Verified:** Hacker News opens from Omarchy's Apps beside a terminal, laid out at density 3, and its request reaches omarchy-pocketd.
 

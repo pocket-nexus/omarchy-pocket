@@ -161,7 +161,7 @@ bun tools/uconsole.ts release                      # dist/uconsole/<version>/: t
 
 `uconsole/release.json` names the version and the root the package installs: the release's URL, SHA-256 and size.
 
-The applets build from a copy of `vendor/applets` for the uConsole's contract (`tools/uconsole.ts applets`): Discord, GitHub, Hacker News, Home Assistant, Maps, Podcasts, Weather, X and YouTube. The Store and Spotify stay omarchy-pocket's, Notes, Photos and Camera need capabilities the profile lacks.
+The applets build from a copy of `vendor/applets` for the uConsole's contract (`tools/uconsole.ts applets`): Discord, GitHub, Hacker News, Maps, Podcasts, Weather, X and YouTube. The Store and Spotify stay omarchy-pocket's, Notes, Photos and Camera need capabilities the profile lacks.
 
 `pocket.input` drives the uConsole's input over SSH for testing: `ball <dx> <dy> [frames] [buttons]`, `button <bits> [frames]`, `wheel <detents>`, `hardkey <name>`, `hardtext <text>`, `super`, `where`.
 

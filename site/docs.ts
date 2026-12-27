@@ -322,7 +322,7 @@ ${shot(S("sheet"), "The key sheet listing every binding", "START + SELECT: every
 ${hasVideo ? video("/docs/media/uconsole/session.mp4", "/docs/media/uconsole/session-poster.jpg", "The uConsole's panel recorded off its display (KMS): START tapped for the menu, Activity opened from Apps by typing, START + A for a terminal beside it, START + ← to focus Activity, START + a roll to carry it right, START + X fullscreen and back, START + Y to turn the split, START held for the controls row, and SELECT's row.", "A recording of the uConsole's panel") : ""}
 
 <h2 id="apps">Menu and applets</h2>
-<p>Omarchy's menu (tap ${kbd("START")}, or click the logo) takes typing: type a few letters to filter it. Hacker News, YouTube, Maps, Podcasts, Weather, GitHub, X, Discord and Home Assistant open in windows. Point at them with the trackball, click with ${kbd("L")}, scroll with ${kbd("SELECT")} + roll, and go back with ${kbd("R")}.</p>
+<p>Omarchy's menu (tap ${kbd("START")}, or click the logo) takes typing: type a few letters to filter it. Hacker News, YouTube, Maps, Podcasts, Weather, GitHub, X and Discord open in windows. Point at them with the trackball, click with ${kbd("L")}, scroll with ${kbd("SELECT")} + roll, and go back with ${kbd("R")}.</p>
 <div class="grid2">
 ${shot(S("menu"), "The Apps list filtered by typing hacker", "Typing filters the menu.")}
 ${shot(S("hn"), "Hacker News in a window", "Hacker News; a click opens a story, R goes back.")}

@@ -232,7 +232,6 @@ const MARKS: Record<string, string> = {
   maps: "\u{f034d}",
   podcasts: "\u{f0994}",
   spotify: "\u{f04c7}",
-  "home assistant": "\u{f07d0}",
   home: "\u{f07d0}",
 };
 const iconOf = (app: App) => (app.applet ? (MARKS[app.name.toLowerCase()] ?? APPLET) : APP);
