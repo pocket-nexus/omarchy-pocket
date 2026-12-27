@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { installedApp, isolatedRequest, isolatedServices } from "./appstore.ts";
 
 test("an isolated app keeps only the services that act for nobody", () => {
-  expect(isolatedServices(["store", "x", "discord", "homeassistant", "podcasts", "youtube", "maps", "glyphs", "images", "appstore"])).toEqual(["store", "maps", "glyphs", "images"]);
+  expect(isolatedServices(["store", "x", "discord", "podcasts", "youtube", "maps", "glyphs", "images", "appstore"])).toEqual(["store", "maps", "glyphs", "images"]);
 });
 
 test("the images service fetches only what the app's hosts allow", () => {
@@ -17,13 +17,13 @@ test("the images service fetches only what the app's hosts allow", () => {
 });
 
 test("its store names are its own, however it spells them, and it cannot list others'", () => {
-  const a = isolatedRequest("oma.a.app", [], "https://companion.pocket/store/get?name=homeassistant");
-  const b = isolatedRequest("oma.b.app", [], "https://companion.pocket/store/get?name=homeassistant");
+  const a = isolatedRequest("oma.a.app", [], "https://companion.pocket/store/get?name=weather");
+  const b = isolatedRequest("oma.b.app", [], "https://companion.pocket/store/get?name=weather");
   expect(typeof a).toBe("string");
   expect(a).not.toBe(b);
-  expect(new URL(a as string).searchParams.get("name")).toMatch(/^app-[0-9a-f]{16}\/homeassistant$/);
-  const nested = isolatedRequest("oma.a.app", [], "https://companion.pocket/store/set?name=../homeassistant/token") as string;
-  expect(new URL(nested).searchParams.get("name")).toMatch(/^app-[0-9a-f]{16}\/\.\.\.homeassistant\.token$/);
+  expect(new URL(a as string).searchParams.get("name")).toMatch(/^app-[0-9a-f]{16}\/weather$/);
+  const nested = isolatedRequest("oma.a.app", [], "https://companion.pocket/store/set?name=../weather/token") as string;
+  expect(new URL(nested).searchParams.get("name")).toMatch(/^app-[0-9a-f]{16}\/\.\.\.weather\.token$/);
   expect(isolatedRequest("oma.a.app", [], "https://companion.pocket/store/list")).toEqual({ refused: expect.any(String) });
 });
 
