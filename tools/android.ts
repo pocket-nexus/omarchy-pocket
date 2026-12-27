@@ -5,6 +5,7 @@
 //
 //   bun tools/android.ts lib        libomarchy_pocket.so (host/ for aarch64-linux-android), every handheld's profile in it
 //   bun tools/android.ts shell      the shell package for each handheld's profile (android/handhelds/<id>/pocket.host.json)
+//                                   and the system font at their density (tools/fonts.ts)
 //   bun tools/android.ts applets    the applets for each handheld's profile
 //   bun tools/android.ts lody       Pocket Lody (vendor/pocket-lody) for each handheld's profile, beside the applets
 //   bun tools/android.ts proot      proot, its talloc and its loader from Termux's packages (pinned)
@@ -35,6 +36,7 @@
 //   android/app/src/main/jniLibs/arm64-v8a/libomarchy_pocket.so   (ignored)
 //   android/app/src/main/assets/handhelds/<id>/omarchy-pocket.pkb        (ignored)
 //   android/app/src/main/assets/handhelds/<id>/applets/<name>.pkb        (ignored)
+//   android/app/src/main/assets/fonts/                            (ignored: shell.font, apps.font, LICENSE-fonts.txt)
 //   android/app/src/main/jniLibs/arm64-v8a/libproot.so, libproot-loader.so, libtalloc.so, libandroid-shmem.so (ignored)
 //   android/app/src/main/assets/linux/                            (ignored: omarchy-pocketd.js, ghostty-vt.wasm, shim.js)
 //   android/app/build/outputs/apk/release/app-release.apk
@@ -45,9 +47,10 @@
 // Homebrew places), cargo-ndk, the aarch64-linux-android Rust target and
 // libclang (rquickjs's bindings for Android come from bindgen).
 import { $ } from "bun";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { compileLegacyApplet } from "./applet-config.ts";
+import { appletSources, compileApplets, compileLody, lodySources } from "./applets.ts";
+import { FONT_FILES, putFonts } from "./fonts.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const POCKETJS = join(ROOT, "vendor", "pocketjs");
@@ -72,6 +75,8 @@ const handheldDir = (id: HandheldId) => join(ROOT, "android", "handhelds", id);
 const config = (id: HandheldId) => `android/handhelds/${id}/pocket.host.config.ts`;
 const hostProfile = (id: HandheldId) => JSON.parse(readFileSync(join(handheldDir(id), "pocket.host.json"), "utf8"));
 const profileRs = (id: HandheldId) => join(CACHE, "profile", id, "pocket_profile.rs");
+/** The raster density every handheld's profile has. */
+const DENSITY = 3;
 /** --handheld <id>: one handheld's shell or applets; every handheld's otherwise */
 const chosen = ((): readonly HandheldId[] => {
   const at = process.argv.indexOf("--handheld");
@@ -87,6 +92,8 @@ export const OUTPUTS = {
   linux: join(ASSETS, "linux"),
   rootfs: join(CACHE, "omarchy-pocket-root.tar.zst"),
   shell: (id: HandheldId) => join(ASSETS, "handhelds", id, "omarchy-pocket.pkb"),
+  /** one for the handhelds: they share a density */
+  fonts: join(ASSETS, "fonts"),
   applets: (id: HandheldId) => join(ASSETS, "handhelds", id, "applets"),
   apk: DEBUG ? join(APP, "build", "outputs", "apk", "debug", "app-debug.apk") : join(APP, "build", "outputs", "apk", "release", "app-release.apk"),
 };
@@ -244,77 +251,48 @@ async function pushRootfs() {
  *
  *  The Store and Spotify stay omarchy-pocket's (vendor/applets ONLY): the
  *  Store installs the RG DS Plus's variants, Spotify's speaker plays into
- *  PipeWire. An applet whose pak passes the applet rules' 3 MiB budget at
- *  density 3 is left out (GitHub and Weather, 4.2 and 4.4 MB). */
+ *  PipeWire. */
 async function applets(names: string[]) {
-  process.env.POCKETJS_ROOT = POCKETJS;
-  const { ROOT: APPLETS } = await import("../vendor/applets/tools/paths.ts");
-  const source = join(CACHE, "applets-src");
-  await $`rsync -a --delete --exclude dist --exclude .pocket --exclude node_modules ${APPLETS}/ ${source}/`;
-  // node_modules holds links relative to the submodule: the copy reaches it there
-  rmSync(join(source, "node_modules"), { force: true, recursive: true });
-  await $`ln -s ${join(APPLETS, "node_modules")} ${join(source, "node_modules")}`;
-  const stripes = join(source, "ui", "art", "stripes.svg");
+  const { APPS, ONLY } = await import("../vendor/applets/tools/apps.ts");
+  const sources = await appletSources(join(CACHE, "applets-src"));
+  const stripes = join(sources, "ui", "art", "stripes.svg");
   if (existsSync(stripes)) writeFileSync(stripes, readFileSync(stripes, "utf8").replace('<svg width="256" height="64"', '<svg width="170" height="42"'));
-  for (const id of chosen) await appletsFor(id, names, source);
-}
-
-async function appletsFor(id: HandheldId, names: string[], source: string) {
-  const { APPS, ONLY, appContract } = await import("../vendor/applets/tools/apps.ts");
-  const { VENDOR } = await import("../vendor/applets/tools/paths.ts");
-  const host = hostProfile(id);
-  const out = join(CACHE, "applets", id);
-  if (!names.length) rmSync(OUTPUTS.applets(id), { recursive: true, force: true });
-  mkdirSync(OUTPUTS.applets(id), { recursive: true });
-  const failed: string[] = [];
-  for (const name of names.length ? names : APPS) {
-    if (ONLY[name]) {
-      console.log(`applet: ${id}: ${name} left out: ${ONLY[name].because}`);
-      continue;
-    }
-    const output = join(out, `${name}.pkb`);
-    const result = await compileLegacyApplet({
-      manifestPath: appContract(name),
-      projectRoot: source,
-      hostJsonPath: join(handheldDir(id), "pocket.host.json"),
-      configPath: join(source, `.pocket.${id}.${name}.host.config.ts`),
-      hostConfigModule: join(VENDOR, "framework", "src", "host-config.ts"),
-      logicalViewport: host.display.logicalViewports[0],
-      pocketCli: join(VENDOR, "tools", "pocket.ts"),
-      frameworkRoot: VENDOR,
-      outdir: join(out, "build", name),
-      planDir: join(out, "plans", name),
-      output,
+  const wanted = (names.length ? names : APPS).filter((name) => {
+    if (ONLY[name]) console.log(`applet: ${name} left out: ${ONLY[name].because}`);
+    return !ONLY[name];
+  });
+  for (const id of chosen) {
+    if (!names.length) rmSync(OUTPUTS.applets(id), { recursive: true, force: true });
+    await compileApplets({
+      sources,
+      names: wanted,
+      host: join(handheldDir(id), "pocket.host.json"),
+      stage: hostProfile(id).display.logicalViewports[0],
+      work: join(CACHE, "applets", id),
+      output: (name) => join(OUTPUTS.applets(id), `${name}.pkb`),
+      label: id,
     });
-    if (!result.ok) {
-      if (result.refused) console.log(`applet: ${id}: ${name} left out: ${result.refused}`);
-      else {
-        failed.push(name);
-        console.error(`${name}: ${result.stderr.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 6).join("\n") || result.stderr.slice(-800)}`);
-      }
-      continue;
-    }
-    await $`cp ${output} ${join(OUTPUTS.applets(id), `${name}.pkb`)}`;
-    console.log(`applet: ${id}: ${name}`);
   }
-  if (failed.length) throw new Error(`${id}: applets that did not compile: ${failed.join(" ")}`);
 }
 
 /** Pocket Lody (vendor/pocket-lody, built on PocketUI: @pocketjs/framework/ui)
  *  for each handheld's host contract, beside the applets of
  *  pocket-nexus/applets. Its `lody` service is in omarchy-pocketd
- *  (daemon/companion.ts). It is a repository of its own that builds with the
- *  Pocket Shell and PocketJS it vendors (`bun run setup` there); the bundle
- *  gets this repository's pointer layer (host/layers/pointer.ts), which hands
- *  the shell's resting pointer to the applet as the frame's pointer. */
+ *  (daemon/companion.ts). The bundle gets this repository's pointer layer
+ *  (host/layers/pointer.ts), which hands the shell's resting pointer to the
+ *  applet as the frame's pointer. */
 async function lody() {
-  if (!existsSync(join(ROOT, "vendor/pocket-lody/node_modules/@pocketjs/framework"))) throw new Error("vendor/pocket-lody is not set up: git submodule update --init vendor/pocket-lody && (cd vendor/pocket-lody && bun run setup)");
-  const { buildApplet } = await import("../vendor/pocket-lody/tools/build.ts");
+  const { dir, layers } = lodySources(join(CACHE, "lody-src"), [join(ROOT, "host/layers/pointer.ts")]);
   for (const id of chosen) {
-    const host = hostProfile(id);
-    mkdirSync(OUTPUTS.applets(id), { recursive: true });
-    const built = await buildApplet({ target: join(ROOT, `android/handhelds/${id}/pocket.host.json`), out: join(OUTPUTS.applets(id), "lody.pkb"), stage: host.display.logicalViewports[0], layers: [join(ROOT, "host/layers/pointer.ts")], work: join(CACHE, "lody", id) });
-    console.log(`applet: ${id}: lody (${(built.bytes / 1024).toFixed(0)} KiB)`);
+    const output = await compileLody({
+      sources: dir,
+      layers,
+      host: join(handheldDir(id), "pocket.host.json"),
+      stage: hostProfile(id).display.logicalViewports[0],
+      work: join(CACHE, "lody", id),
+      output: join(OUTPUTS.applets(id), "lody.pkb"),
+    });
+    console.log(`applet: ${id}: lody (${(statSync(output).size / 1024).toFixed(0)} KiB)`);
   }
 }
 
@@ -330,7 +308,7 @@ async function exec(command: string) {
   const [uid, gid] = /^omarchy:[^:]*:(\d+):(\d+):/m.exec(passwd)?.slice(1) ?? ["1000", "1000"];
   const model = (await $`adb shell getprop ro.product.model`.text()).trim();
   const handheld = MODELS[model] ?? "ayn-thor";
-  const env = ["HOME=/home/omarchy", "USER=omarchy", "LOGNAME=omarchy", "SHELL=/bin/bash", "TERM=xterm-256color", "LANG=C.UTF-8", "PATH=/usr/local/bin:/usr/bin:/bin", `XDG_RUNTIME_DIR=/run/user/${uid}`, "TMPDIR=/tmp", "OMARCHY_POCKET_PLATFORM=android", "OMARCHY_POCKET_DENSITY=3", `OMARCHY_POCKET_HANDHELD=${handheld}`];
+  const env = ["HOME=/home/omarchy", "USER=omarchy", "LOGNAME=omarchy", "SHELL=/bin/bash", "TERM=xterm-256color", "LANG=C.UTF-8", "PATH=/usr/local/bin:/usr/bin:/bin", `XDG_RUNTIME_DIR=/run/user/${uid}`, "TMPDIR=/tmp", "OMARCHY_POCKET_PLATFORM=android", `OMARCHY_POCKET_HANDHELD=${handheld}`];
   const inner = `LD_LIBRARY_PATH=${libs} PROOT_LOADER=${libs}/libproot-loader.so PROOT_TMP_DIR=/data/user/0/${PACKAGE}/cache/proot ${libs}/libproot.so -i ${uid}:${gid} -r ${root} -b /dev -b /proc -b /sys -b ${root}/tmp:/dev/shm -w /home/omarchy /usr/bin/env -i ${env.join(" ")} /usr/bin/bash -lc ${shellQuote(command)}`;
   const result = await $`adb shell run-as ${PACKAGE} sh -c ${shellQuote(inner)}`.nothrow();
   process.exit(result.exitCode);
@@ -348,6 +326,7 @@ async function shell() {
     mkdirSync(join(ROOT, "node_modules"), { recursive: true });
     symlinkSync(join("..", "vendor", "pocketjs", "node_modules", "solid-js"), solid);
   }
+  await putFonts(DENSITY, OUTPUTS.fonts);
   for (const id of chosen) {
     mkdirSync(join(OUTPUTS.shell(id), ".."), { recursive: true });
     await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --config ${SHELL_CONFIG} --target ${id} --project-root . --plan-dir ${join(CACHE, "shell", id, "plan")} --output ${OUTPUTS.shell(id)}`.cwd(ROOT);
@@ -361,6 +340,7 @@ async function apk() {
     if (!existsSync(OUTPUTS.shell(id))) throw new Error(`no ${OUTPUTS.shell(id)}; run: bun tools/android.ts shell`);
     if (!existsSync(OUTPUTS.applets(id))) throw new Error(`no ${OUTPUTS.applets(id)}; run: bun tools/android.ts applets`);
   }
+  for (const name of FONT_FILES) if (!existsSync(join(OUTPUTS.fonts, name))) throw new Error(`no ${name} in ${OUTPUTS.fonts}; run: bun tools/android.ts shell`);
   // the single handheld's places before the app carried several
   rmSync(join(ASSETS, "omarchy-pocket.pocket"), { force: true });
   rmSync(join(ASSETS, "omarchy-pocket.pkb"), { force: true });

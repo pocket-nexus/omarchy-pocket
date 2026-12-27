@@ -18,7 +18,7 @@ import type { Socket, UnixSocketListener } from "bun";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { bridgePath, shellPath } from "./paths.ts";
-import { levelOsd, LOCK_ICON, type AppNetLine, type DaemonMessage, type Request, type RunResult, type SystemState } from "./protocol.ts";
+import { levelOsd, type AppNetLine, type DaemonMessage, type Request, type RunResult, type SystemState } from "./protocol.ts";
 import { AppNet } from "./companion.ts";
 import { CLOSED, Notifications } from "./notifications.ts";
 import { Terminals, type OpenOptions } from "./term.ts";
@@ -27,8 +27,7 @@ import * as panels from "./panels.ts";
 import * as proxy from "./proxy.ts";
 import * as tailscale from "./tailscale.ts";
 import { checkPassword, watchSleep } from "./session.ts";
-import { Glyphs } from "./glyphs.ts";
-import { commonHanzi, Ime } from "./ime.ts";
+import { Ime } from "./ime.ts";
 import { apps } from "./apps.ts";
 import { readPins, writePins } from "./pins.ts";
 import { Bar } from "./bar.ts";
@@ -38,15 +37,6 @@ import { Voice } from "./voice.ts";
 import { volumeStepper, watchVolumeKeys } from "./volume-keys.ts";
 import { ANDROID, androidState, watchAndroid } from "./android.ts";
 import { UCONSOLE, watchUconsoleKeys } from "./uconsole.ts";
-
-if (process.argv[2] === "bake") {
-  await (await import("./glyphs.ts")).bakeMain(process.argv[3]!);
-  process.exit(0);
-}
-if (process.argv[2] === "atlas-baker") {
-  await (await import("./glyphs.ts")).atlasBakerMain();
-  process.exit(0);
-}
 
 // systemd stops this unit with SIGTERM to its main process only
 // (KillMode=process): exit through process.exit so the programs services
@@ -192,7 +182,7 @@ async function systemState(): Promise<SystemState> {
 }
 
 const bar = new Bar(HOME);
-const appNet = new AppNet(HOME, RUNTIME, log);
+const appNet = new AppNet(HOME, log);
 /** what plays on this device (SystemState.media), from the Spotify service's player */
 let media: SystemState["media"] = null;
 appNet.onMedia = (next) => {
@@ -391,7 +381,6 @@ async function handle(socket: Socket<Peer>, request: Request) {
         break;
       case "screensaver":
         result = applets.screensaverText(HOME);
-        glyphs.want(result as string);
         break;
       case "systemStats":
         result = applets.systemStats();
@@ -459,13 +448,9 @@ async function handle(socket: Socket<Peer>, request: Request) {
       case "power":
         result = await panels.power();
         break;
-      case "proxy": {
-        const panel = await proxy.proxy();
-        // node names are CJK: their glyphs are baked as the panel asks
-        glyphs.want(panel.groups.map((g) => `${g.name}${g.now}`).join(""));
-        result = panel;
+      case "proxy":
+        result = await proxy.proxy();
         break;
-      }
       case "proxySet":
         await proxy.proxySet(request);
         void refreshPart("proxy");
@@ -504,12 +489,6 @@ async function handle(socket: Socket<Peer>, request: Request) {
         await panels.bluetoothForget(request.mac);
         result = null;
         break;
-      case "glyphs":
-        result = glyphs.want(request.text);
-        break;
-      case "atlases":
-        result = glyphs.atlases();
-        break;
       case "apps":
         result = apps(HOME);
         break;
@@ -520,12 +499,9 @@ async function handle(socket: Socket<Peer>, request: Request) {
         writePins(HOME, request.ids);
         result = null;
         break;
-      case "ime": {
-        const snapshot = await ime.compose(request.keys);
-        glyphs.want(snapshot.preedit + snapshot.candidates.join("") + snapshot.commit);
-        result = snapshot;
+      case "ime":
+        result = await ime.compose(request.keys);
         break;
-      }
       case "checkPassword":
         result = await checkPassword(request.password);
         break;
@@ -549,28 +525,6 @@ function listen(path: string, handlers: Parameters<typeof Bun.listen<Peer>>[0]["
   return listener;
 }
 
-// ---- run-time glyphs ------------------------------------------------------
-
-/** The characters of the prompt's configuration (Omarchy's starship.toml):
- *  the run-time glyphs among them are the ones a prompt draws. */
-function promptSymbols(): string {
-  try {
-    return readFileSync(join(HOME, ".config", "starship.toml"), "utf8");
-  } catch {
-    return "";
-  }
-}
-
-const glyphs = new Glyphs(join(RUNTIME, "omarchy-pocket", "glyphs"), join(HOME, ".cache", "omarchy-pocket", "glyphs"), (atlases) =>
-  broadcast({ event: "atlas", atlases }),
-);
-// once at start: the 3,755 common characters, so pinyin candidates and most
-// Chinese text never wait for a bake; and what every session draws from the
-// run-time slots, the prompt's symbols (starship.toml's ❯ ✗ and git marks)
-// and the Network panel's lock, so a first terminal never shows them as
-// boxes while a bake runs (a minute on the Duo Lite's Snapdragon 665)
-glyphs.want(commonHanzi() + promptSymbols() + LOCK_ICON);
-
 // ---- Chinese input --------------------------------------------------------
 
 const ime = new Ime(join(HOME, ".local", "share", "omarchy-pocket", "ime"));
@@ -580,7 +534,6 @@ ime.prepare().catch((error) => log("ime:", error instanceof Error ? error.messag
 // ---- terminals ------------------------------------------------------------
 
 const terminals = new Terminals({
-  want: (text) => glyphs.want(text),
   rows: (sid, rows, cursor, full) => broadcast({ event: "termRows", sid, rows, cursor, full }),
   title: (sid, title) => broadcast({ event: "termTitle", sid, title }),
   exit: (sid, code) => broadcast({ event: "termExit", sid, code }),

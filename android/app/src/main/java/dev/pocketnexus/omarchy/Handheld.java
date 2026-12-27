@@ -23,8 +23,6 @@ enum Handheld {
     /** Android's Build.MODEL on the handheld */
     final String model;
     final int topWidth, topHeight, bottomWidth, bottomHeight;
-    /** the profile's raster density, shared by both displays */
-    static final int DENSITY = 3;
 
     Handheld(String id, String model, int topWidth, int topHeight, int bottomWidth, int bottomHeight) {
         this.id = id;

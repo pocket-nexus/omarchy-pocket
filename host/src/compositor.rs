@@ -118,8 +118,9 @@ unsafe impl ContextAccess for AppContext {
 
 type AppDriver = pocket_gles2::Renderer<AppContext>;
 
-/// An app's glyph and image caches: smaller than the shell's, an app is one window.
-const APP_CACHE: pocket_gles::CacheLimits = pocket_gles::CacheLimits::new(256, 24 * 1024 * 1024, 64, 12 * 1024 * 1024);
+/// An app's glyph and image caches: an app is one window. Its text is mostly
+/// the system font's, in a few sizes and two weights, at up to five pages a face.
+const APP_CACHE: pocket_gles::CacheLimits = pocket_gles::CacheLimits::new(256, 24 * 1024 * 1024, 64, 16 * 1024 * 1024);
 
 pub struct AppRenderer {
     driver: Rc<RefCell<AppDriver>>,

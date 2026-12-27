@@ -5,9 +5,9 @@
 //!
 //! Android owns the windows: a SurfaceView's surface comes and goes with the
 //! activity (`attach`, `detach`), so the context also holds a 1x1 pbuffer,
-//! which keeps it current while a display has no window: texture uploads,
-//! glyph atlases and the apps in the shell's windows need a current context
-//! whatever the windows do. A display without a window (the lower display
+//! which keeps it current while a display has no window: texture uploads and
+//! the apps in the shell's windows need a current context whatever the
+//! windows do. A display without a window (the lower display
 //! switched off, the activity in the background) renders into the pbuffer
 //! and swaps nothing, so the other display goes on; the run loop presents
 //! while either display has a window.
@@ -116,11 +116,12 @@ unsafe impl ContextAccess for Context {
 
 type Driver = pocket_gles2::Renderer<Context>;
 
-/// Glyph pages are 512 x 512 luminance-alpha textures (512 KB); a line of
-/// pinyin candidates from the run-time CJK atlases pins 10 to 13 pages, and
-/// density 3 glyphs take more of a page than the RG DS Plus's density 2. 48
-/// MB is 96 pages.
-const GLYPH_CACHE: pocket_gles::CacheLimits = pocket_gles::CacheLimits::new(512, 96 * 1024 * 1024, 128, 48 * 1024 * 1024);
+/// Glyph pages are 512 x 512 luminance-alpha textures (512 KB) at most, and a
+/// frame pins every page it draws from: a face of the system font has five at
+/// its largest (1 MiB of cells), beside the shell's own fonts, whose density 3
+/// glyphs take more of a page than the RG DS Plus's density 2. 24 MB is 48
+/// pages.
+const GLYPH_CACHE: pocket_gles::CacheLimits = pocket_gles::CacheLimits::new(512, 96 * 1024 * 1024, 128, 24 * 1024 * 1024);
 
 /// Every holder declares `driver` before `shared`: fields drop in order, so
 /// the GLES objects go while the EGL context and surfaces still exist.

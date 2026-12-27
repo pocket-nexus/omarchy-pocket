@@ -79,12 +79,6 @@ The Duo Lite (and the Thor) show a launcher on the lower display too. A launch f
 
 **Verified:** `am start --display 2` with the app stopped, and again with it running on the upper display: the stage comes up on the upper display and the deck on the lower.
 
-## Run-time glyphs
-
-omarchy-pocketd bakes the characters the package lacks into run-time atlases (`daemon/glyphs.ts`). On the Snapdragon 665 a bake of the whole set (3,885 characters, two slots at density 3) takes **about 40 seconds**, against a few on the Thor, and every new character bakes the set again. The daemon's first bake at its start now includes the prompt's symbols (every character of `~/.config/starship.toml`: `❯`, `✗`, the git marks) and the Network panel's lock beside the 3,755 common Chinese characters, so the first terminal waits on no second bake; and a terminal's run-time runs are laid out again when an atlas loads (`shell/src/term/grid.tsx`), so a prompt drawn during the bake shows its glyph afterwards instead of a box.
-
-**Verified:** with the glyph cache removed, a terminal opened 15 seconds after the start shows `~ ❯` once the first bake finishes (40 seconds after the start), with no further input.
-
 ## Verified
 
 On the release build (signed with the release key) and a debuggable build, with input injected over adb (`input keyevent`, `input -d 2 swipe` on the deck, `omarchy-shell pocket.input` through `tools/android.ts exec`):
@@ -118,5 +112,4 @@ bun tools/android.ts apk --debug && bun tools/android.ts install --debug   # for
 ## Limits
 
 - The Thor's: programs in the root play no sound (Android's volume and mute work), proot reaches no microphone, and a network Android's own settings saved is forgotten in Android's panel.
-- The first start bakes run-time glyphs for about 40 seconds; CJK text and the prompt's symbols show from then on.
 - The legend's letters assume the Retro controller style, the test unit's; the Xbox style was not tried.

@@ -209,8 +209,6 @@ final class Linux {
         argv.add("TMPDIR=/tmp");
         // daemon/android.ts: Android, not systemd, logind and NetworkManager, holds the device's state
         argv.add("OMARCHY_POCKET_PLATFORM=android");
-        // the profile's raster density (android/handhelds/<id>/pocket.host.json): the run-time glyph atlases are baked for it
-        argv.add("OMARCHY_POCKET_DENSITY=" + Handheld.DENSITY);
         // which handheld: hyprctl's monitors (daemon/shim.ts)
         argv.add("OMARCHY_POCKET_HANDHELD=" + Handheld.detect(context).id);
         argv.add("/usr/bin/bash");

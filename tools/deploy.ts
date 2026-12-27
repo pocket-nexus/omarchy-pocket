@@ -14,6 +14,7 @@ import { $ } from "bun";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { OUTPUTS, SHIM_NAMES } from "./build.ts";
+import { FONT_FILES } from "./fonts.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const ROOTFS = join(ROOT, "device", "rootfs");
@@ -37,7 +38,10 @@ function files(dir: string): string[] {
 
 const uploads: [string, string, string][] = []; // local, remote, mode
 if (parts.has("host")) uploads.push([OUTPUTS.host, "/usr/bin/omarchy-pocket-host", "755"]);
-if (parts.has("shell")) uploads.push([OUTPUTS.shell, "/usr/share/pocketjs/omarchy-pocket.pkb", "644"]);
+if (parts.has("shell")) {
+  uploads.push([OUTPUTS.shell, "/usr/share/pocketjs/omarchy-pocket.pkb", "644"]);
+  for (const name of FONT_FILES) uploads.push([join(OUTPUTS.shell, "..", name), `/usr/share/pocketjs/${name}`, "644"]);
+}
 if (parts.has("daemon")) {
   uploads.push([OUTPUTS.daemon, "/usr/lib/omarchy-pocket/omarchy-pocketd.js", "644"]);
   uploads.push([OUTPUTS.wasm, "/usr/lib/omarchy-pocket/ghostty-vt.wasm", "644"]);

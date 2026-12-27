@@ -12,8 +12,6 @@ import { getOps } from "@pocketjs/framework/host";
 import { BTN } from "@pocketjs/framework/input";
 import { request, run } from "../bridge.ts";
 import type { Picture, WallTile } from "../../../daemon/protocol.ts";
-import { CJK_SLOT_14 } from "../../../daemon/protocol.ts";
-import { cjk } from "../glyphs.ts";
 import { quote } from "../menu.ts";
 import { toast } from "../stage/toasts.tsx";
 import { color } from "../theme.ts";
@@ -106,7 +104,7 @@ function Stage(props: { w: number; h: number }) {
         <Text class="absolute left-0 text-center font-mono text-sm leading-[16]" style={{ insetT: frameH() / 2 - 8, width: props.w, textColor: color("foreground") }}>{status()}</Text>
       </Show>
       <View class="absolute left-0" style={{ insetT: frameH(), width: props.w, height: CAPTION_H, bgColor: color("background") }}>
-        <Text class="absolute left-[8] top-[2] h-[14] overflow-hidden font-mono text-xs leading-[14]" style={{ width: props.w - 100, textColor: color("foreground"), ...cjk(picture()?.name ?? "", CJK_SLOT_14) }}>
+        <Text class="absolute left-[8] top-[2] h-[14] overflow-hidden font-mono text-xs leading-[14]" style={{ width: props.w - 100, textColor: color("foreground") }}>
           {picture() ? `${picture()!.group === "Backgrounds" ? "\u{f02e9}" : "\u{f0100}"} ${picture()!.name}` : ""}
         </Text>
         <Text class="absolute right-[8] top-[2] font-mono text-xs leading-[14]" style={{ textColor: color("dark_foreground") }}>

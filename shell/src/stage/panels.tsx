@@ -28,8 +28,7 @@ import {
 import { request } from "../bridge.ts";
 import type { AudioDevice, AudioPanel, BluetoothPanel, PowerPanel, ProxyPanel, TailscalePanel } from "../../../daemon/protocol.ts";
 import { C } from "../classes.ts";
-import { CJK_SLOT_14, levelOsd, LOCK_ICON, VOLUME_MAX } from "../../../daemon/protocol.ts";
-import { cjk } from "../glyphs.ts";
+import { levelOsd, VOLUME_MAX } from "../../../daemon/protocol.ts";
 import { isAddressLike } from "../generated/bluetooth-model.js";
 import { wifiIconFor } from "../generated/network-model.js";
 import { profileIcon } from "../generated/power-model.js";
@@ -73,7 +72,7 @@ const REFRESH_EVERY = 4;
 const WIFI_EVERY = 1;
 const ERROR = "\u{f015a}";
 const CHECK = "\u{f012c}";
-const LOCK = LOCK_ICON;
+const LOCK = "\u{f033e}"; // nf-md-lock
 const LAN = "\u{f0318}";
 const KEY = "\u{f0306}";
 const LOGOUT = "\u{f0343}";
@@ -556,11 +555,11 @@ export function Panels() {
         {(row, at) => (
           <>
             <Text class={C.icon} style={{ textColor: color(at === index() ? "accent" : "dark_foreground") }}>{row().icon}</Text>
-            <Text class={C.label} style={{ textColor: color(row().info ? "dark_foreground" : at === index() ? "bright_foreground" : "foreground"), ...cjk(row().label, CJK_SLOT_14) }}>
+            <Text class={C.label} style={{ textColor: color(row().info ? "dark_foreground" : at === index() ? "bright_foreground" : "foreground") }}>
               {row().label}
             </Text>
             <Show when={row().value !== undefined || row().checked}>
-              <Text class={C.chevron} style={{ textColor: color(row().checked ? "accent" : "foreground"), ...cjk(row().value ?? "", CJK_SLOT_14) }}>
+              <Text class={C.chevron} style={{ textColor: color(row().checked ? "accent" : "foreground") }}>
                 {row().checked && row().value === undefined ? CHECK : (row().value ?? "")}
               </Text>
             </Show>

@@ -32,13 +32,13 @@
 //! the new size, the Runtime takes it (`resize_auxiliary`), and the app's
 //! realm hears `__omarchyResized(w, h)` before its next frame, where an
 //! applet lays itself out again for the new size.
-use crate::{media, net};
+use crate::{font, media, net};
 use pocket_drivers::{Contact, InputClasses, InputFrameBuilder, InputSource, TextEvent};
 use pocket_guest_rquickjs::RquickjsGuest;
 use pocket_linux_hooks::FileSource;
 use pocket_linux_worker::{contract_response_bytes, WorkerDomain};
 use pocket_runtime::{Guest, GuestEnvironment, GuestFrame, OpArg, OpContext, OpResult, Profile, Runtime, RuntimeConfig, RuntimeError};
-use pocket_spec::op;
+use pocket_spec::{op, tex_format};
 use rquickjs::{Function, Object};
 use std::{
     cell::{Cell, RefCell},
@@ -195,11 +195,13 @@ pub struct Children {
     requests: Vec<Request>,
     events: Vec<String>,
     net: net::Shared,
+    /// what the apps draw run-time text with
+    font: Option<font::Pack>,
 }
 
 pub type Shared = Rc<RefCell<Children>>;
 
-/// A list app holds its rows, its responses and its font atlases: 32 MiB was too little.
+/// A list app holds its rows and its responses: 32 MiB was too little.
 const APP_HEAP: usize = 96 * 1024 * 1024;
 /// The host contract: an app's worker answers responses up to its
 /// `worker.http.responseBytes`, the limit its packages were compiled against.
@@ -209,8 +211,8 @@ const CONTRACT: &str = include_str!("../pocket.host.json");
 const PLACEHOLDER: [u8; 64] = [0; 64];
 
 impl Children {
-    pub fn new(net: net::Shared) -> Shared {
-        Rc::new(RefCell::new(Self { next: 0, apps: Vec::new(), requests: Vec::new(), events: Vec::new(), net }))
+    pub fn new(net: net::Shared, font: Option<font::Pack>) -> Shared {
+        Rc::new(RefCell::new(Self { next: 0, apps: Vec::new(), requests: Vec::new(), events: Vec::new(), net, font }))
     }
 
     /// Queues an app to open, its touch surface `size` logical points when
@@ -336,6 +338,7 @@ impl Children {
             profile: profile.clone(),
         })
         .map_err(error)?;
+        font::give(&mut runtime, &self.font);
         runtime.set_package_source(Box::new(FileSource::open(path)?)).map_err(error)?;
         // the shell resizes the touch surface to its window's tile
         runtime.allow_embedded_viewport_changes().map_err(error)?;
@@ -360,7 +363,7 @@ impl Children {
         let ops = shell.op_context();
         let mut handles = Vec::new();
         for texture in &gpu.textures {
-            let args = [OpArg::Bytes(&PLACEHOLDER), OpArg::Integer(4), OpArg::Integer(4), OpArg::Integer(3)];
+            let args = [OpArg::Bytes(&PLACEHOLDER), OpArg::Integer(4), OpArg::Integer(4), OpArg::Integer(tex_format::RGBA8 as i64)];
             let handle = match ops.dispatch(op::UPLOAD_TEXTURE as u16, &args) {
                 Ok(OpResult::Integer(h)) if h >= 0 => h as i32,
                 _ => return Err("the shell has no texture for the app".into()),

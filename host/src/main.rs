@@ -36,6 +36,7 @@ mod egl;
 mod floor;
 #[cfg(target_os = "linux")]
 mod gpu;
+mod font;
 mod guest;
 mod media;
 mod net;
@@ -313,6 +314,7 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         profile: profile.clone(),
     })
     .map_err(error)?;
+    font::give(&mut runtime, &font::beside(path, "shell.font"));
     #[cfg(target_os = "linux")]
     let mut compositor: Option<compositor::Compositor> = None;
     #[cfg(target_os = "linux")]
@@ -347,15 +349,14 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     runtime
         .set_package_source(Box::new(source))
         .map_err(error)?;
-    let repaint: guest::Repaint = Default::default();
     let traffic: guest::Traffic = Default::default();
     let profile_request: guest::ProfileRequest = Default::default();
     // a --shot run has no daemon to talk to
     let bridge = options.shot.is_none().then(|| options.bridge.clone().unwrap_or_else(default_bridge));
     let bridge = std::rc::Rc::new(std::cell::RefCell::new(bridge::Bridge::new(bridge)));
     let net = net::Hub::new(bridge.clone());
-    let children = children::Children::new(net.clone());
-    let mut guest = guest::BridgedGuest::new(bridge.clone(), repaint.clone(), traffic.clone(), profile_request.clone(), children.clone(), net);
+    let children = children::Children::new(net.clone(), font::beside(path, "apps.font"));
+    let mut guest = guest::BridgedGuest::new(bridge.clone(), traffic.clone(), profile_request.clone(), children.clone(), net);
     // PocketJS's system.wifi: NetworkManager through omarchy-pocketd (a --shot run has no daemon)
     if options.shot.is_none() {
         guest.set_wifi(std::rc::Rc::new(std::cell::RefCell::new(system::DaemonWifi::new(bridge))));
@@ -407,9 +408,9 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         #[cfg(not(target_os = "linux"))]
         let app_frames = false;
         let advanced = timing.as_ref().map(|_| std::time::Instant::now());
-        // --shot frames, GPU readbacks, a new glyph atlas and an app's new
-        // frame need every panel presented
-        let forced = shot.is_some() || presented.readback_due() || repaint.replace(false) || app_frames;
+        // --shot frames, GPU readbacks and an app's new frame need every
+        // panel presented
+        let forced = shot.is_some() || presented.readback_due() || app_frames;
         let (changed_top, changed_bottom) = presented.changed(&runtime)?;
         let top = changed_top || forced || again.0;
         let bottom = changed_bottom || forced || again.1;
@@ -417,7 +418,7 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         let changed = top || bottom;
         let drawn = timing.as_ref().map(|_| std::time::Instant::now());
         // the daemon's traffic keeps the clocks up too: a terminal printing,
-        // an applet's page arriving, a glyph bake answering
+        // an applet's page arriving
         #[cfg(target_os = "linux")]
         if let Some(floors) = floors.as_mut() {
             if let Some(profile) = profile_request.take() {

@@ -15,8 +15,6 @@ import { createMemo, createSignal, onMount, Show } from "solid-js";
 import { Text, View, type NodeMirror } from "@pocketjs/framework/components";
 import { conditions, request, run } from "../bridge.ts";
 import type { App } from "../../../daemon/protocol.ts";
-import { CJK_SLOT_14 } from "../../../daemon/protocol.ts";
-import { cjk } from "../glyphs.ts";
 import { C } from "../classes.ts";
 import { MENU } from "../generated/menu.ts";
 import { UCONSOLE } from "../screen.ts";
@@ -407,7 +405,7 @@ function Row(props: { item: () => MenuItem; selected: () => boolean }) {
       <Text class={C.icon} style={{ textColor: color(props.selected() ? "accent" : "dark_foreground") }}>{props.item().icon}</Text>
       <Text
         class={C.label}
-        style={{ textColor: color(disabled() ? "dark_foreground" : props.selected() ? "bright_foreground" : "foreground"), ...cjk(props.item().label, CJK_SLOT_14) }}
+        style={{ textColor: color(disabled() ? "dark_foreground" : props.selected() ? "bright_foreground" : "foreground") }}
       >
         {props.item().label}
       </Text>

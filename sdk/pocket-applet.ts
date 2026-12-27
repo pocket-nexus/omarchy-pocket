@@ -134,7 +134,7 @@ async function compile(name: string): Promise<string> {
     projectRoot: WORK,
     hostJsonPath: join(WORK, "host", "pocket.host.json"),
     configPath: join(WORK, `.pocket.${name}.host.config.ts`),
-    hostConfigModule: join(WORK, "vendor", "pocketjs", "framework", "src", "host-config.ts"),
+    frameworkRoot: join(WORK, "vendor", "pocketjs"),
   });
   if (!generated.ok) fail(`${name}: ${generated.refused}`);
   const child = Bun.spawn(

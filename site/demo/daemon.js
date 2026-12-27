@@ -315,8 +315,6 @@ export function createDaemon({ emit, themes, wallBase, screensaver, onStorage })
     bluetooth: () => panels.bluetooth,
     bluetoothPower: (r) => { panels.bluetooth.powered = r.on; state.bluetooth = { powered: r.on }; pushState(); return null; },
     bluetoothConnect: () => null, bluetoothDisconnect: () => null, bluetoothForget: () => null,
-    glyphs: () => false,
-    atlases: () => [],
     apps: () => [],
     // Home's pins live in this page only: nothing chosen until the visitor pins
     pins: () => pins,

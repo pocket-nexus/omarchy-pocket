@@ -3,7 +3,7 @@
 //
 //   bun tools/build.ts libs <ssh-host>   copy libmali from the device for the linker
 //   bun tools/build.ts host              omarchy-pocket-host for aarch64 Linux (glibc 2.36)
-//   bun tools/build.ts shell             the shell package (run tools/omarchy-assets.ts first)
+//   bun tools/build.ts shell             the shell package and the system font (run tools/omarchy-assets.ts first)
 //   bun tools/build.ts daemon            omarchy-pocketd as one Bun script
 //   bun tools/build.ts spotify           omarchy-pocket-spotify (spotify/) for aarch64 Linux (glibc 2.36)
 //   bun tools/build.ts applets [names]   applets/<name> as .cache/applets/<name>.pkb
@@ -19,13 +19,14 @@
 //
 // Outputs:
 //   .cache/host/cargo/aarch64-unknown-linux-gnu/release/omarchy-pocket-host
-//   .cache/shell/omarchy-pocket.pkb
+//   .cache/shell/omarchy-pocket.pkb, shell.font, apps.font, LICENSE-fonts.txt (tools/fonts.ts)
 //   .cache/daemon/omarchy-pocketd.js, ghostty-vt.wasm, shim.js (hyprctl, uwsm, uwsm-app, omarchy-pocket-term)
 import { $ } from "bun";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { encodePNG } from "../vendor/pocketjs/tools/png.ts";
-import { compileLegacyApplet } from "./applet-config.ts";
+import { appletSources, compileApplets } from "./applets.ts";
+import { putFonts } from "./fonts.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const POCKETJS = join(ROOT, "vendor", "pocketjs");
@@ -92,6 +93,7 @@ async function spotify() {
 async function shell() {
   if (!existsSync(join(ROOT, "shell", "src", "generated", "menu.ts"))) throw new Error("no generated menu; run: bun tools/omarchy-assets.ts");
   await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --config ${SHELL_CONFIG} --target rg-ds-plus --project-root . --plan-dir ${join(CACHE, "shell", "plan")} --output ${OUTPUTS.shell}`.cwd(ROOT);
+  await putFonts(2, dirname(OUTPUTS.shell));
   console.log(`shell: ${OUTPUTS.shell}`);
 }
 
@@ -105,16 +107,6 @@ async function daemon() {
     target: "bun",
     // dbus-next tries usocket (native) and x11 at run time and falls back without them
     external: ["usocket", "x11"],
-    plugins: [
-      {
-        // opentype.js's ESM build has no default export; PocketJS's bake-font.ts
-        // imports the default, which its UMD build (package main) provides
-        name: "opentype-umd",
-        setup(build) {
-          build.onResolve({ filter: /^opentype\.js$/ }, () => ({ path: join(ROOT, "daemon", "node_modules", "opentype.js", "dist", "opentype.js") }));
-        },
-      },
-    ],
   });
   if (!built.success) throw new Error(built.logs.map(String).join("\n"));
   mkdirSync(join(CACHE, "daemon"), { recursive: true });
@@ -132,46 +124,16 @@ async function daemon() {
 /** The applets this device ships, from pocket-nexus/applets (vendor/applets),
  *  compiled for this host contract into `.pkb` bundles: one bundle each in
  *  .cache/applets, named for its directory (the Store client's is store.pkb),
- *  all of them or the names given. One that fails is reported and the rest are
- *  built. */
+ *  all of them or the names given (tools/applets.ts). */
 async function applets(names: string[]) {
-  process.env.OMARCHY_POCKET_ROOT = ROOT;
-  process.env.POCKETJS_ROOT = POCKETJS;
-  const { APPS, appContract } = await import("../vendor/applets/tools/apps.ts");
-  const { ROOT: APPLETS } = await import("../vendor/applets/tools/paths.ts");
-  const out = join(CACHE, "applets");
-  const source = join(CACHE, "applets-src");
-  mkdirSync(out, { recursive: true });
-  await $`rsync -a --delete --exclude dist --exclude .pocket --exclude node_modules ${APPLETS}/ ${source}/`;
-  rmSync(join(source, "node_modules"), { force: true, recursive: true });
-  await $`ln -s ${join(APPLETS, "node_modules")} ${join(source, "node_modules")}`;
-  const failed: string[] = [];
-  for (const name of names.length ? names : APPS) {
-    const file = join(out, `${name === "appstore" ? "store" : name}.pkb`);
-    const result = await compileLegacyApplet({
-      manifestPath: appContract(name),
-      projectRoot: source,
-      hostJsonPath: join(ROOT, "host", "pocket.host.json"),
-      configPath: join(source, `.pocket.${name}.host.config.ts`),
-      hostConfigModule: join(POCKETJS, "framework", "src", "host-config.ts"),
-      pocketCli: join(POCKETJS, "tools", "pocket.ts"),
-      frameworkRoot: POCKETJS,
-      outdir: join(CACHE, "applets-build", name),
-      planDir: join(CACHE, "applets-plans", name),
-      output: file,
-    });
-    if (!result.ok) {
-      if (result.refused) {
-        console.log(`applet: ${name} left out: ${result.refused}`);
-      } else {
-        failed.push(name);
-        console.error(`${name}: ${result.stderr.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 6).join("\n") || result.stderr.slice(-800)}`);
-      }
-      continue;
-    }
-    console.log(`applet: ${file}`);
-  }
-  if (failed.length) throw new Error(`applets that did not compile: ${failed.join(" ")}`);
+  const { APPS } = await import("../vendor/applets/tools/apps.ts");
+  await compileApplets({
+    sources: await appletSources(join(CACHE, "applets-src")),
+    names: names.length ? names : APPS,
+    host: join(ROOT, "host", "pocket.host.json"),
+    work: join(CACHE, "applets-work"),
+    output: (name) => join(CACHE, "applets", `${name === "appstore" ? "store" : name}.pkb`),
+  });
 }
 
 /** The compiler, the UI kit and the examples for making applets on the device
@@ -192,7 +154,7 @@ async function sdk() {
   }
   rmSync(out, { recursive: true, force: true });
   mkdirSync(vendor, { recursive: true });
-  await $`COPYFILE_DISABLE=1 tar cf - framework contracts tools assets microts hosts docs/HIG.md docs/APPLETS.md | tar xf - -C ${vendor}`.cwd(POCKETJS).nothrow();
+  await $`COPYFILE_DISABLE=1 tar cf - framework contracts tools assets microts hosts docs/HIG.md | tar xf - -C ${vendor}`.cwd(POCKETJS);
   writeFileSync(join(vendor, "package.json"), manifest);
   await $`cp -R ${join(lock, "node_modules")} ${join(vendor, "node_modules")}`;
   await $`rm -rf ${join(vendor, "node_modules/@vue-jsx-vapor/compiler-rs-linux-arm64-musl")}`;
@@ -207,22 +169,32 @@ async function sdk() {
   const applets = join(out, "vendor", "applets");
   const from = join(ROOT, "vendor", "applets");
   mkdirSync(applets, { recursive: true });
+  // ui is a link to vendor/pocket-shell/ui, which the link vendor below reaches
   for (const name of ["ui", "lib", "kit", "template", "github", "weather", "hn", "podcasts", "maps", "appstore", "package.json", "README.md"]) await $`cp -RP ${join(from, name)} ${applets}`;
   mkdirSync(join(applets, "tools"));
   for (const name of ["check.ts", "mock.ts"]) await $`cp ${join(from, "tools", name)} ${join(applets, "tools")}`;
   mkdirSync(join(applets, "store", "src"), { recursive: true });
   mkdirSync(join(applets, "store", "play"), { recursive: true });
-  mkdirSync(join(applets, "store", "site"), { recursive: true });
-  await $`cp ${join(from, "store", "src", "shared.ts")} ${join(applets, "store", "src")}`;
+  mkdirSync(join(applets, "store", "site", "public"), { recursive: true });
+  for (const name of ["shared.ts", "wire.ts"]) await $`cp ${join(from, "store", "src", name)} ${join(applets, "store", "src")}`;
   // the store website's player, for `pocket-applet web`
   await $`cp ${join(from, "store", "play", "serve.ts")} ${join(applets, "store", "play")}`;
-  await $`cp -R ${join(from, "store", "site", "play")} ${join(applets, "store", "site")}`;
-  // imports of ../vendor/pocketjs from inside vendor/applets resolve to the SDK's
+  await $`cp -R ${join(from, "store", "site", "public", "play")} ${join(applets, "store", "site", "public")}`;
+  // Pocket Shell's kit and runtime modules, which the applets pin
+  const shell = join(out, "vendor", "pocket-shell");
+  mkdirSync(join(shell, "vendor"), { recursive: true });
+  mkdirSync(join(shell, "docs"));
+  for (const name of ["ui", "runtime"]) await $`cp -R ${join(from, "vendor", "pocket-shell", name)} ${shell}`;
+  await $`cp ${join(from, "vendor", "pocket-shell", "docs", "APPLETS.md")} ${join(shell, "docs")}`;
+  symlinkSync("../../pocketjs", join(shell, "vendor", "pocketjs"));
+  // vendor/pocketjs and vendor/pocket-shell from inside vendor/applets are the SDK's
   symlinkSync("..", join(applets, "vendor"));
   await $`cp -R ${join(ROOT, "sdk")} ${out}`;
   await $`chmod 755 ${join(out, "sdk", "pocket-applet.ts")}`;
   mkdirSync(join(out, "node_modules", "@pocketjs"), { recursive: true });
   symlinkSync("../../vendor/pocketjs", join(out, "node_modules", "@pocketjs", "framework"));
+  mkdirSync(join(out, "node_modules", "@pocket-shell"));
+  symlinkSync("../../vendor/pocket-shell/runtime", join(out, "node_modules", "@pocket-shell", "runtime"));
   for (const name of ["solid-js", "typescript", "opentype.js"]) symlinkSync(`../vendor/pocketjs/node_modules/${name}`, join(out, "node_modules", name));
   console.log(`sdk: ${out} ${(await $`du -sh ${out}`.text()).split("\t")[0]}`);
 }

@@ -497,10 +497,10 @@ ${note("warn", "The install replaces the card's partitions after the stock root:
 <h2 id="build">Build</h2>
 ${steps([
   `Get the repository and its submodules:${code(`git clone ${REPO_URL} && cd omarchy-pocket
-git submodule update --init vendor/pocketjs vendor/applets vendor/pocket-term vendor/pocket-hub
+git submodule update --init vendor/pocketjs vendor/applets vendor/pocket-term vendor/pocket-hub vendor/pocket-lody
 git -C vendor/pocket-hub submodule update --init vendor/pocketjs
-bun install --cwd vendor/pocketjs --frozen-lockfile
-POCKETJS_ROOT=vendor/pocketjs bun vendor/applets/tools/setup.ts`)}`,
+git -C vendor/applets submodule update --init vendor/pocket-shell
+bun install --cwd vendor/pocketjs --frozen-lockfile`)}`,
   `Take Omarchy's menu, theme, wallpaper and fonts, and copy the GPU library from the device:${code(`bun tools/omarchy-assets.ts
 bun tools/build.ts libs root@<rg-ds-plus>`)}`,
   `Build the programs, then the system image (an arm64 container in OrbStack, about 2.5 GB):${code(`bun tools/build.ts all

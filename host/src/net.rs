@@ -3,7 +3,7 @@
 //! [`DaemonExchange`], whose calls wait in an outbox until the shell's thread
 //! carries them to omarchy-pocketd as bridge lines, and the daemon performs
 //! them: the companion's services (`https://companion.pocket/<name>/...`, the
-//! X, Discord, YouTube and glyphs providers) on this device, any other URL
+//! X, Discord and YouTube providers) on this device, any other URL
 //! fetched, within what the app's package may reach.
 //!
 //!   host -> daemon  {"method":"appNet","h":7,"package":"/usr/share/.../x.pkb","meta":"{...}","body":"<base64>"}

@@ -66,8 +66,8 @@ const PACKAGES = [
   "bluez-tools", "qrencode", "inotify-tools",
   // backgrounds: vipsthumbnail as in Omarchy's omarchy-menu-images; magick for omarchy-bar-text-color
   "libvips", "imagemagick",
-  // run-time CJK glyphs (daemon/glyphs.ts) and Chinese input (daemon/ime.ts)
-  "wqy-microhei", "librime", "rime-luna-pinyin", "rime-prelude", "rime-essay", "gcc",
+  // Chinese input (daemon/ime.ts)
+  "librime", "rime-luna-pinyin", "rime-prelude", "rime-essay", "gcc",
 ];
 
 const steps: Step[] = [
@@ -125,6 +125,7 @@ install -Dm755 /repo/tools/usb-link/usbmux.py /usr/lib/pocket-rgds/usbmux.py
 # the shell: tools/build.ts builds the host program, the package, omarchy-pocketd and its shims
 install -Dm755 /repo/.cache/host/cargo/aarch64-unknown-linux-gnu/release/omarchy-pocket-host /usr/bin/omarchy-pocket-host
 install -Dm644 /repo/.cache/shell/omarchy-pocket.pkb /usr/share/pocketjs/omarchy-pocket.pkb
+install -m644 /repo/.cache/shell/{shell.font,apps.font,LICENSE-fonts.txt} /usr/share/pocketjs/
 install -d /usr/share/omarchy-pocket/applets
 cp /repo/.cache/applets/*.pkb /usr/share/omarchy-pocket/applets/ 2>/dev/null || true
 # what pocket-applet makes applets with

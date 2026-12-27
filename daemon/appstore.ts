@@ -17,10 +17,11 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { encodeImageEntry, decodePng } from "../vendor/pocketjs/framework/compiler/pak.ts";
-import { IMG_FLAG_LINEAR, PSM } from "../vendor/pocketjs/contracts/spec/spec.ts";
+import { IMG_FLAG_LINEAR, TEX_FORMAT } from "../vendor/pocketjs/contracts/spec/spec.ts";
 import { bytesResponse, jsonResponse, type ServiceProvider, type ServiceRequest } from "../vendor/pocket-hub/tools/companion/services.ts";
 import { OPEN_SERVICES, sha256, signatureValid } from "../vendor/applets/store/src/shared.ts";
 import { apps, bundleFacts, bundleFactsFromFile } from "./apps.ts";
+import { pictureCache } from "./pictures.ts";
 
 export const STORE_ORIGIN = "https://applets.pocket.nexus";
 /** The public half of the key Pocket Nexus publishes with. */
@@ -153,12 +154,12 @@ function iconEntry(png: Uint8Array): Uint8Array {
       for (let c = 0; c < 4; c++) rgba[(y * ICON_SIDE + x) * 4 + c] = Math.round(sum[c]! / (step * step));
     }
   }
-  return encodeImageEntry({ width: ICON_SIDE, height: ICON_SIDE, rgba }, PSM.PSM_8888, IMG_FLAG_LINEAR);
+  return encodeImageEntry({ width: ICON_SIDE, height: ICON_SIDE, rgba }, TEX_FORMAT.RGBA8, IMG_FLAG_LINEAR);
 }
 
 export function createAppStoreService(home: string, changed: () => void): ServiceProvider {
   let catalog: { at: number; apps: CatalogEntry[] } | null = null;
-  const icons = join(home, ".cache", "omarchy-pocket", "store-icons");
+  const icons = pictureCache(home, "store-icons");
 
   const load = async (signal: AbortSignal, fresh = false) => {
     if (!fresh && catalog && Date.now() - catalog.at < CATALOG_MS) return catalog.apps;
