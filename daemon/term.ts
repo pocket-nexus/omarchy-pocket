@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveCell, rowKey, rowRuns, type Cell } from "../vendor/pocket-term/host/grid.ts";
 import { encodeKey } from "../vendor/pocket-term/host/keys.ts";
-import { CJK_SLOT_12, EMOJI_ICONS, needsRuntimeGlyph, TERM_COLS, TERM_ROWS, type Cursor, type TermRow } from "./protocol.ts";
+import { outsidePackage, TERM_COLS, TERM_ROWS, type Cursor, type TermRow } from "./protocol.ts";
 
 // No history kept above the screen: the shell has no scroll-back view, so
 // history only fed the reflow of a resize, which drew rows a clear (Ctrl+L)
@@ -37,8 +37,6 @@ function ghosttyWasm(): string {
 }
 
 export interface TermEvents {
-  /** characters a row draws from the run-time CJK atlas */
-  want(text: string): void;
   rows(sid: number, rows: TermRow[], cursor: Cursor, full: boolean): void;
   title(sid: number, title: string): void;
   exit(sid: number, code: number | null): void;
@@ -51,22 +49,20 @@ export interface OpenOptions {
   env?: Record<string, string>;
 }
 
+/** Pocket Term's mark for a run in a font slot of its own. Here it says that
+ *  the shell places each character by itself (shell/src/term/grid.tsx). */
+const PLACED = 1;
+
 /** A row's cells. A character the package has no glyph for (CJK, Cyrillic,
- *  ...) is drawn from the run-time atlas in slot 21; a wide one spans two
- *  cells and its continuation cell stays empty. */
-function cellsOf(core: GhosttyCore, y: number, cols: number, want: (text: string) => void): Cell[] {
+ *  an icon, an emoji) is placed by itself, since the system font's advance is
+ *  not the grid's; a wide one spans two cells and its continuation cell stays
+ *  empty. */
+function cellsOf(core: GhosttyCore, y: number, cols: number): Cell[] {
   const cells: Cell[] = [];
   for (let x = 0; x < cols; x++) {
     const cell = resolveCell(core.getCell(y, x));
-    let cp = cell.ch.codePointAt(0);
-    if (cp !== undefined && EMOJI_ICONS[cp]) {
-      cp = EMOJI_ICONS[cp]!;
-      cell.ch = String.fromCodePoint(cp);
-    }
-    if (cell.width === 2 || (cp !== undefined && needsRuntimeGlyph(cp))) {
-      cell.slot = CJK_SLOT_12;
-      want(cell.ch);
-    }
+    const cp = cell.ch.codePointAt(0);
+    if (cell.width === 2 || (cp !== undefined && outsidePackage(cp))) cell.slot = PLACED;
     cells.push(cell);
   }
   return cells;
@@ -170,7 +166,7 @@ class Session {
     if (full) this.sent = [];
     const rows: TermRow[] = [];
     for (let y = 0; y < this.rows; y++) {
-      const runs = rowRuns(cellsOf(core, y, this.cols, this.events.want));
+      const runs = rowRuns(cellsOf(core, y, this.cols));
       const key = rowKey(runs);
       if (this.sent[y] !== key) {
         this.sent[y] = key;

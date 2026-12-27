@@ -10,9 +10,8 @@
 // podcasts, maps, homeassistant) and this daemon's spotify (spotify.ts), their
 // files under ~/.local/share/omarchy-pocket/companion/services/<name>/ (the
 // Mac's `services/x/session.json`, `services/discord/token` copied there
-// sign this device in), glyphs from this daemon's own baker at the device's
-// raster density, and X's avatars and photos scaled by ffmpeg (the Mac's
-// service runs sips). A service answers only a package whose manifest
+// sign this device in), with X's avatars and photos scaled by ffmpeg (the
+// Mac's service runs sips). A service answers only a package whose manifest
 // lists it in `applet.services`. Any other URL is fetched with
 // performNet: redirects checked hop by hop, private addresses refused, and
 // HTTPS_PROXY honoured (the omarchy-pocketd unit's environment).
@@ -25,55 +24,28 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NET_ERROR } from "../vendor/pocketjs/contracts/spec/net.ts";
 import { NetFailure, normalizeNetRequest, performNet, type NetResponse } from "./fetch.ts";
-import { bytesResponse, jsonResponse, readJson, SERVICE_FACTORIES, ServiceHost, type ServiceProvider } from "../vendor/pocket-hub/tools/companion/services.ts";
+import { bytesResponse, jsonResponse, SERVICE_FACTORIES, ServiceHost, type ServiceProvider } from "../vendor/pocket-hub/tools/companion/services.ts";
 import { createXService } from "../vendor/pocket-hub/tools/companion/services/x.ts";
 import { createSpotifyService, signedInBefore } from "./spotify.ts";
 import { createLodyProvider } from "../vendor/pocket-lody/service/provider.ts";
 import { ANDROID, androidCommand } from "./android.ts";
 import type { Media } from "./protocol.ts";
 import { encodeImageEntry } from "../vendor/pocketjs/framework/compiler/pak.ts";
-import { IMG_FLAG_LINEAR, PSM } from "../vendor/pocketjs/contracts/spec/spec.ts";
+import { IMG_FLAG_LINEAR, TEX_FORMAT } from "../vendor/pocketjs/contracts/spec/spec.ts";
 import { manifest } from "./apps.ts";
 import { createAppStoreService, installedApp, isolatedRequest, isolatedServices, STORE_PACKAGE } from "./appstore.ts";
-import { atlasCodepoints, AtlasBaker } from "./glyphs.ts";
+import { currentPictures, pictureCache } from "./pictures.ts";
 import HOST_CONTRACT from "../host/pocket.host.json" with { type: "json" };
 
 /** The response limit an app's worker may ask for: the host contract's
  *  `worker.http.responseBytes`, which the host's http node admits. */
 export const APP_RESPONSE_MAX = HOST_CONTRACT.worker.http.responseBytes;
-const GLYPH_PX = [8, 32] as const;
-const GLYPH_TEXT_MAX = 20_000;
 
 export interface AppNetRequest {
   h: number;
   package: string;
   meta: string;
   body: string;
-}
-
-/** The glyphs service (PocketJS's POST /glyphs/atlas {px, bold, slot, text})
- *  answered by the device's baker instead of CoreText or FreeType. With
- *  `ascii: false` the atlas holds only the characters of `text`: an applet
- *  that keeps its own table of glyphs asks for the ones it lacks. */
-function deviceGlyphs(baker: AtlasBaker): ServiceProvider {
-  return {
-    name: "glyphs",
-    async handle(request) {
-      if (request.path !== "/atlas" || request.method !== "POST") return jsonResponse(404, { error: `no glyphs endpoint ${request.path}` });
-      const body = readJson<{ px?: unknown; bold?: unknown; slot?: unknown; density?: unknown; text?: unknown; ascii?: unknown }>(request, { error: "atlas needs JSON {px, bold, slot, text}" });
-      const px = typeof body.px === "number" ? Math.round(body.px) : NaN;
-      const slot = typeof body.slot === "number" ? body.slot : NaN;
-      const text = typeof body.text === "string" ? body.text : "";
-      if (!(px >= GLYPH_PX[0] && px <= GLYPH_PX[1]) || !Number.isInteger(slot) || slot < 0 || slot >= 24) {
-        return jsonResponse(400, { error: `atlas needs px ${GLYPH_PX[0]}..${GLYPH_PX[1]} and a slot below 24` });
-      }
-      if (text.length > GLYPH_TEXT_MAX) return jsonResponse(400, { error: `atlas text is limited to ${GLYPH_TEXT_MAX} characters` });
-      const chars = atlasCodepoints(text, body.ascii !== false);
-      const atlas = await baker.bake(px, body.bold === true, slot, chars, body.density === 1 ? 1 : undefined);
-      if (atlas.length > request.maxBytes) return jsonResponse(413, { error: `the atlas is ${atlas.length} bytes, limit ${request.maxBytes}` });
-      return bytesResponse(atlas, "application/x-pocket-font");
-    },
-  };
 }
 
 /** An image (JPEG, PNG or WebP from twimg.com) as `width` x `height` RGBA
@@ -122,7 +94,7 @@ function imagesService(cacheDir: string): ServiceProvider {
         }
       }
       const alpha = round || request.query.get("alpha") === "1";
-      const entry = encodeImageEntry(image, alpha ? PSM.PSM_8888 : PSM.PSM_5650, IMG_FLAG_LINEAR);
+      const entry = encodeImageEntry(image, alpha ? TEX_FORMAT.RGBA8 : TEX_FORMAT.BGR565, IMG_FLAG_LINEAR);
       writeFileSync(cached, entry);
       return bytesResponse(entry, "application/x-pocket-img");
     },
@@ -134,22 +106,21 @@ const ffmpegAvatar = (bytes: Uint8Array, size: number) => ffmpegImage(bytes, siz
 
 export class AppNet {
   private readonly services: ServiceHost;
-  private readonly baker: AtlasBaker;
   private readonly open = new Map<number, AbortController>();
   private readonly callers = new Map<string, { app: string; services: string[]; isolated: boolean; hosts: string[] }>();
   /** what Soloist plays on this device changed (SystemState.media) */
   onMedia: (media: Media | null) => void = () => {};
 
-  constructor(private readonly home: string, runtime: string, private readonly log: (...parts: unknown[]) => void) {
+  constructor(private readonly home: string, private readonly log: (...parts: unknown[]) => void) {
     const storeDir = join(home, ".local", "share", "omarchy-pocket", "companion");
     mkdirSync(join(storeDir, "services"), { recursive: true, mode: 0o700 });
-    this.baker = new AtlasBaker(join(runtime, "omarchy-pocket", "applet-glyphs"));
-    const baker = this.baker;
-    // the device's glyphs, the other providers as PocketJS has them
-    SERVICE_FACTORIES.glyphs = () => deviceGlyphs(baker);
-    SERVICE_FACTORIES.x = (context) => createXService(context, { decodeAvatar: ffmpegAvatar, decodeMedia: ffmpegImage });
+    // the providers as Pocket Hub has them, but for the ones below
+    for (const [name, factory] of Object.entries(SERVICE_FACTORIES)) SERVICE_FACTORIES[name] = (context) => currentPictures(factory(context));
+    // text is drawn from the system font (host/src/font.rs): no applet asks for glyphs
+    delete SERVICE_FACTORIES.glyphs;
+    SERVICE_FACTORIES.x = (context) => currentPictures(createXService(context, { decodeAvatar: ffmpegAvatar, decodeMedia: ffmpegImage }));
     // what an install or a removal changes is read again at the next request
-    SERVICE_FACTORIES.images = () => imagesService(join(home, ".cache", "omarchy-pocket", "images"));
+    SERVICE_FACTORIES.images = () => imagesService(pictureCache(home, "images"));
     SERVICE_FACTORIES.appstore = () => createAppStoreService(home, () => this.callers.clear());
     // Spotify: omarchy-pocket-spotify's pairing sign-in, internal API and speaker
     SERVICE_FACTORIES.spotify = (context) => createSpotifyService(context, { onMedia: (media) => this.onMedia(media) });
@@ -237,6 +208,5 @@ export class AppNet {
     for (const abort of this.open.values()) abort.abort();
     this.open.clear();
     this.services.close();
-    this.baker.close();
   }
 }

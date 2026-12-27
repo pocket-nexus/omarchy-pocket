@@ -146,7 +146,7 @@ as_user() {
     HOME=/home/omarchy USER=omarchy LOGNAME=omarchy SHELL=/bin/bash TERM=xterm-256color LANG=C.UTF-8 \
     PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$uid" WAYLAND_DISPLAY="/run/user/$uid/omarchy-pocket/display" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    OMARCHY_POCKET_PLATFORM=uconsole OMARCHY_POCKET_DENSITY=2 \
+    OMARCHY_POCKET_PLATFORM=uconsole \
     /usr/bin/bash -lc "cd ~ && $1"
 }
 

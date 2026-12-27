@@ -12,8 +12,6 @@ import { Text, View, type NodeMirror } from "@pocketjs/framework/components";
 import { animate, jump, type EasingName } from "@pocketjs/framework/animation";
 import { after } from "@pocketjs/framework/clock";
 import { request } from "../bridge.ts";
-import { CJK_SLOT_12 } from "../../../daemon/protocol.ts";
-import { cjk } from "../glyphs.ts";
 import { serve } from "../system.ts";
 import { palette } from "../theme.ts";
 import { DECK_H, DECK_W, STAGE_H, STAGE_W } from "../screen.ts";
@@ -207,7 +205,6 @@ function Art() {
   const from = hex("accent");
   const to = hex("magenta");
   const final = (c: Cell) => mix(from, to, c.col / Math.max(1, cols - 1));
-  const font = cjk(text(), CJK_SLOT_12);
   let running = true;
   let last = -1;
   onCleanup(() => (running = false));
@@ -231,7 +228,7 @@ function Art() {
         <Text
           ref={(n: NodeMirror) => (nodes[i()] = n)}
           class="absolute font-mono text-xs leading-[14]"
-          style={{ insetL: c.x, insetT: c.y, textColor: "#000000", ...font }}
+          style={{ insetL: c.x, insetT: c.y, textColor: "#000000" }}
         >
           {c.ch}
         </Text>

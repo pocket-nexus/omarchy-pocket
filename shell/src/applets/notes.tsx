@@ -10,8 +10,6 @@ import { Text, View } from "@pocketjs/framework/components";
 import { after } from "@pocketjs/framework/clock";
 import { BTN } from "@pocketjs/framework/input";
 import { request } from "../bridge.ts";
-import { CJK_SLOT_14 } from "../../../daemon/protocol.ts";
-import { cjk } from "../glyphs.ts";
 import type { KeySink } from "../keys.ts";
 import { toast } from "../stage/toasts.tsx";
 import { color } from "../theme.ts";
@@ -211,12 +209,12 @@ function Page(props: { chars: () => string[]; cursor?: () => number; title: stri
   };
   return (
     <>
-      <Text class="absolute top-[6] h-[14] overflow-hidden font-mono text-xs leading-[14]" style={{ insetL: props.x + 12, width: props.w - 24, textColor: color("dark_foreground"), ...cjk(props.title, CJK_SLOT_14) }}>
+      <Text class="absolute top-[6] h-[14] overflow-hidden font-mono text-xs leading-[14]" style={{ insetL: props.x + 12, width: props.w - 24, textColor: color("dark_foreground") }}>
         {props.title}
       </Text>
       <For each={lines().slice(first(), first() + count())}>
         {(line, i) => (
-          <Text class="absolute h-[18] overflow-hidden font-mono text-sm leading-[18]" style={{ insetL: props.x + 12, insetT: TOP + i() * LINE_H, width: props.w - 20, textColor: color("foreground"), ...cjk(line.text, CJK_SLOT_14) }}>
+          <Text class="absolute h-[18] overflow-hidden font-mono text-sm leading-[18]" style={{ insetL: props.x + 12, insetT: TOP + i() * LINE_H, width: props.w - 20, textColor: color("foreground") }}>
             {line.text}
           </Text>
         )}
@@ -244,7 +242,7 @@ function Rows(props: { w: number; h: number }) {
           return (
             <View class="absolute rounded-sm" style={{ insetL: 6, insetT: TOP + i() * ROW_H, width: props.w - 12, height: ROW_H, bgColor: color(at() === selected() ? "selection" : "background") }}>
               <Text class="absolute left-[6] top-[4] w-[16] font-mono text-sm leading-[14]" style={{ textColor: color(at() === selected() ? "accent" : "dark_foreground") }}>{at() === 0 ? "\u{f0415}" : "\u{f09ed}"}</Text>
-              <Text class="absolute left-[26] top-[4] h-[14] overflow-hidden font-mono text-sm leading-[14]" style={{ width: props.w - 40, textColor: color(at() === selected() ? "bright_foreground" : "foreground"), ...cjk(label, CJK_SLOT_14) }}>
+              <Text class="absolute left-[26] top-[4] h-[14] overflow-hidden font-mono text-sm leading-[14]" style={{ width: props.w - 40, textColor: color(at() === selected() ? "bright_foreground" : "foreground") }}>
                 {label}
               </Text>
             </View>

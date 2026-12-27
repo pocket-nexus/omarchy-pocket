@@ -3,6 +3,7 @@
 // and createWifi for the system's Wi-Fi.
 import { createWasmUi } from "../../vendor/pocketjs/platforms/web/wasm-ops.js";
 import { canvasRasterizer, installRuntimeGlyphs } from "../../vendor/pocketjs/platforms/web/runtime-glyphs.js";
+import { TEX_FORMAT } from "../../vendor/pocketjs/contracts/spec/spec.ts";
 import { createDaemon } from "./daemon.js";
 import { createWifi } from "./wifi.js";
 
@@ -41,9 +42,8 @@ export async function boot({ stage, deck, base = ".", onProgress = () => {}, onP
       const data = daemon.texture(file);
       if (!data) return -1;
       repaint = 4;
-      return ops.uploadTexture(data, w, h, 3);
+      return ops.uploadTexture(data, w, h, TEX_FORMAT.RGBA8);
     },
-    loadFontAtlas: () => false,
     powerProfile: () => true,
     openApp: () => -1, closeApp() {}, showApp() {}, appInput() {}, appText() {},
   };

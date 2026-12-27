@@ -227,7 +227,7 @@ impl Player {
         if self.texture < 0 {
             let Ok(mut core) = self.ops.core_mut() else { return false };
             let black = vec![0u8; FRAME_BYTES];
-            self.texture = core.ui.upload_texture(&black, WIDTH as u32, HEIGHT as u32, pocket_spec::psm::PSM_5650);
+            self.texture = core.ui.upload_texture(&black, WIDTH as u32, HEIGHT as u32, pocket_spec::tex_format::BGR565);
             if self.texture < 0 {
                 return false;
             }

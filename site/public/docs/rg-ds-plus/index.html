@@ -40,10 +40,10 @@
 
 <h2 id="build">Build</h2>
 <ol class="steps"><li>Get the repository and its submodules:<pre><code>git clone https://github.com/pocket-nexus/omarchy-pocket &amp;&amp; cd omarchy-pocket
-git submodule update --init vendor/pocketjs vendor/applets vendor/pocket-term vendor/pocket-hub
+git submodule update --init vendor/pocketjs vendor/applets vendor/pocket-term vendor/pocket-hub vendor/pocket-lody
 git -C vendor/pocket-hub submodule update --init vendor/pocketjs
-bun install --cwd vendor/pocketjs --frozen-lockfile
-POCKETJS_ROOT=vendor/pocketjs bun vendor/applets/tools/setup.ts</code></pre></li><li>Take Omarchy's menu, theme, wallpaper and fonts, and copy the GPU library from the device:<pre><code>bun tools/omarchy-assets.ts
+git -C vendor/applets submodule update --init vendor/pocket-shell
+bun install --cwd vendor/pocketjs --frozen-lockfile</code></pre></li><li>Take Omarchy's menu, theme, wallpaper and fonts, and copy the GPU library from the device:<pre><code>bun tools/omarchy-assets.ts
 bun tools/build.ts libs root@&lt;rg-ds-plus&gt;</code></pre></li><li>Build the programs, then the system image (an arm64 container in OrbStack, about 2.5 GB):<pre><code>bun tools/build.ts all
 bun image/build-root.ts</code></pre></li></ol>
 

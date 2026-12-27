@@ -21,9 +21,7 @@ import { createEffect, createMemo, createRoot, For, on, Show, untrack } from "so
 import { Text, View, type NodeMirror } from "@pocketjs/framework/components";
 import { perform, toggleMenu } from "../actions.ts";
 import { request } from "../bridge.ts";
-import { CJK_SLOT_14 } from "../../../daemon/protocol.ts";
 import { keySink } from "../focus.ts";
-import { cjk } from "../glyphs.ts";
 import { audioGlyph, batteryGlyph, bluetoothGlyph, networkGlyph } from "../indicators.ts";
 import { fieldSink } from "../keys.ts";
 import { inkShift } from "../ink.ts";
@@ -325,14 +323,14 @@ export function Strip() {
         }
       >
         <View class="absolute left-0 top-0" style={{ width: DECK_W, height: STRIP_H, bgColor: color("dark_background") }}>
-          <Text class="absolute left-[10] top-[8] h-[18] overflow-hidden font-mono text-sm leading-[18]" style={{ width: PREEDIT_W - 14, textColor: color("accent"), ...cjk(snapshot()?.preedit ?? "", CJK_SLOT_14) }}>
+          <Text class="absolute left-[10] top-[8] h-[18] overflow-hidden font-mono text-sm leading-[18]" style={{ width: PREEDIT_W - 14, textColor: color("accent") }}>
             {snapshot()?.preedit ?? ""}
           </Text>
           <For each={snapshot()?.candidates ?? []}>
             {(candidate, i) => (
               <Text
                 class="absolute top-[8] h-[18] overflow-hidden text-center font-mono text-sm leading-[18]"
-                style={{ insetL: PREEDIT_W + i() * CANDIDATE_W, width: CANDIDATE_W - 4, textColor: color(i() === 0 ? "bright_foreground" : "foreground"), ...cjk(candidate, CJK_SLOT_14) }}
+                style={{ insetL: PREEDIT_W + i() * CANDIDATE_W, width: CANDIDATE_W - 4, textColor: color(i() === 0 ? "bright_foreground" : "foreground") }}
               >
                 {candidate}
               </Text>

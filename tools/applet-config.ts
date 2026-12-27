@@ -54,10 +54,14 @@ export interface AppletConfigOptions {
   hostJsonPath: string;
   /** Path to the generated pocket.host.config.ts (must live at projectRoot). */
   configPath: string;
-  /** Path to vendor/pocketjs/framework/src/host-config.ts. */
-  hostConfigModule: string;
+  /** The PocketJS the applet is compiled with. */
+  frameworkRoot: string;
   /** Override fixed viewport logical size when targeting a different host display. */
   logicalViewport?: [number, number];
+  /** System layers (@pocketjs/framework/system-layers) the bundle carries,
+   *  relative to projectRoot: an entry written beside the config imports them
+   *  ahead of the applet's own. */
+  layers?: readonly string[];
 }
 
 export type AppletConfigResult =
@@ -94,8 +98,14 @@ export function writeAppletHostConfig(options: AppletConfigOptions): AppletConfi
   }
 
   const companions = [...new Set((manifest.applet?.services ?? []).filter((name) => COMPANION_NAME.test(name)))];
+  let entry = manifest.app.entry;
+  if (options.layers?.length) {
+    entry = relative(options.projectRoot, options.configPath.replace(/\.host\.config\.ts$/, ".entry.ts")).replaceAll("\\", "/");
+    writeFileSync(join(options.projectRoot, entry), [...options.layers, manifest.app.entry].map((file) => `import ${JSON.stringify(`./${relative(dirname(entry), file).replaceAll("\\", "/")}`)};\n`).join(""));
+  }
+
   const app: AppConfig = {
-    entry: manifest.app.entry,
+    entry,
     framework: manifest.app.framework,
     viewport,
     ...(manifest.app.output ? { output: manifest.app.output } : {}),
@@ -119,7 +129,7 @@ export function writeAppletHostConfig(options: AppletConfigOptions): AppletConfi
 
   const configDir = dirname(options.configPath);
   const hostRel = relative(configDir, options.hostJsonPath).replaceAll("\\", "/");
-  const modRel = relative(configDir, options.hostConfigModule).replaceAll("\\", "/");
+  const modRel = relative(configDir, join(options.frameworkRoot, "framework", "src", "host-config.ts")).replaceAll("\\", "/");
   const importPath = modRel.startsWith(".") ? modRel : `./${modRel}`;
   const hostPath = hostRel.startsWith(".") ? hostRel : `./${hostRel}`;
   const source = [
@@ -133,8 +143,6 @@ export function writeAppletHostConfig(options: AppletConfigOptions): AppletConfi
 
 /** Compiles one legacy applet manifest into a `.pkb` bundle. */
 export async function compileLegacyApplet(options: AppletConfigOptions & {
-  pocketCli: string;
-  frameworkRoot: string;
   outdir: string;
   planDir: string;
   output: string;
@@ -144,7 +152,7 @@ export async function compileLegacyApplet(options: AppletConfigOptions & {
   const child = Bun.spawn(
     [
       process.execPath,
-      options.pocketCli,
+      join(options.frameworkRoot, "tools", "pocket.ts"),
       "compile",
       "--config",
       generated.configPath,

@@ -22,7 +22,7 @@ The AYN Thor (Snapdragon 8 Gen 2, Android 13) runs Omarchy Pocket as an ordinary
 
 The runtime requires an auxiliary display of exactly its logical size times the density, so the lower display's surface is **1239 × 1080**: its SurfaceView is 1239 pixels wide at the display's left edge, with no scaling, and the column left over stays black. Started on the lower display (a launcher there), or moved there with its task, the activity hands over to `Relaunch`, which starts it again on display 0: the activity is `singleTask`, so starting itself would only hand the running instance an intent on the display it is on. The upper display's touch is not used: the activity swallows it.
 
-**Density 3 on both.** The profile's density is an integer shared by both displays. At 3 the stage is 640 × 360 points, close to the RG DS Plus's 512 × 384, so the cards, the bar and the menu keep their sizes; text is 2.5 mm tall at 12 points on the upper display (1.9 mm on the RG DS Plus). The deck's ten keys are 41.3 points (124 pixels, 7.5 mm) apart. The package is 43 MB at density 3 (22.5 MB at density 2): its font atlases are 2.25 times the area. Mostly empty, they deflate to 1.9 MB in the APK, which the app copies out once per install (`Assets.java`).
+**Density 3 on both.** The profile's density is an integer shared by both displays. At 3 the stage is 640 × 360 points, close to the RG DS Plus's 512 × 384, so the cards, the bar and the menu keep their sizes; text is 2.5 mm tall at 12 points on the upper display (1.9 mm on the RG DS Plus). The deck's ten keys are 41.3 points (124 pixels, 7.5 mm) apart. The package is 43 MB at density 3 (22.5 MB at density 2): its font atlases are 2.25 times the area. Mostly empty, they deflate to 1.9 MB in the APK, which the app copies out once per install (`Assets.java`). The two font packs ([omarchy-pocket.md](omarchy-pocket.md), The system font) are 35 MB at density 3 and one copy serves both handhelds.
 
 ## Shell geometry
 
@@ -88,14 +88,14 @@ A press and release inside one tick still counts (the input source latches press
 
 **Verified:** 60,712 entries installed in 5.5 s; pocket-rime and `locale-archive` match the archive's sha256.
 
-**Running it.** The service runs `libproot.so --kill-on-exit -i <uid>:<gid> -r <root> -b /dev -b /proc -b /sys -b <root>/tmp:/dev/shm -w /home/omarchy` with a clean environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR=/run/user/<uid>`, `OMARCHY_POCKET_PLATFORM=android`, `OMARCHY_POCKET_DENSITY=3`) around `bash -l /usr/lib/omarchy-pocket/start.sh` (`android/linux/start.sh`), which puts up a D-Bus session bus, sets Omarchy's theme on the first start (`omarchy-theme-set tokyo-night`; the image leaves it to the first login) and becomes omarchy-pocketd. The Omarchy user is uid 1002 in the image (after ALARM's `alarm` and its builder); the app reads it from the root's `/etc/passwd`.
+**Running it.** The service runs `libproot.so --kill-on-exit -i <uid>:<gid> -r <root> -b /dev -b /proc -b /sys -b <root>/tmp:/dev/shm -w /home/omarchy` with a clean environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR=/run/user/<uid>`, `OMARCHY_POCKET_PLATFORM=android`) around `bash -l /usr/lib/omarchy-pocket/start.sh` (`android/linux/start.sh`), which puts up a D-Bus session bus, sets Omarchy's theme on the first start (`omarchy-theme-set tokyo-night`; the image leaves it to the first login) and becomes omarchy-pocketd. The Omarchy user is uid 1002 in the image (after ALARM's `alarm` and its builder); the app reads it from the root's `/etc/passwd`.
 
 - **No `--link2symlink`.** proot's emulation of hard links stores them as symbolic links holding absolute host paths; `omarchy-theme-set` builds `next-theme/` with hard links and renames it to `current/`, which left every background a dangling link and the wallpaper failing with ENOENT.
 - **The bridge** is the root's `/run/user/<uid>/omarchy-pocket/bridge.sock`; the app keeps a link to it at `files/linux/bridge.sock`, which the host connects to whatever the uid. proot translates the socket's path.
-- **The daemon's paths.** The shell hands the host files the daemon wrote (wallpaper tiles, glyph atlases, applet packages) by their paths in the root; the host opens them under the root's directory (`guest::host_path`, set by `Native.start`). The other way, an applet's requests name its package by its path in the root (`guest::guest_path`): the daemon reads the services and hosts the package may reach from its manifest there. 0.2.0 sent the host's path, which proot does not show, and the daemon refused every companion service (X, Discord, YouTube, Podcasts, Maps, Home) with "does not declare the … service".
+- **The daemon's paths.** The shell hands the host files the daemon wrote (wallpaper tiles, applet packages) by their paths in the root; the host opens them under the root's directory (`guest::host_path`, set by `Native.start`). The other way, an applet's requests name its package by its path in the root (`guest::guest_path`): the daemon reads the services and hosts the package may reach from its manifest there. 0.2.0 sent the host's path, which proot does not show, and the daemon refused every companion service (X, Discord, YouTube, Podcasts, Maps, Home) with "does not declare the … service".
 - **Each start** (`Linux.prepare`): `/etc/resolv.conf` from Android's active network (public servers without one, written again when the network changes), the runtime directory, and after an update of the app the daemon, `start.sh`, the shims and the handheld's applets from the APK, so the daemon matches the app whatever root it runs in. The service passes `OMARCHY_POCKET_HANDHELD` (the profile id): `hyprctl monitors` describes that handheld's displays.
 
-**Verified:** Bun 1.4.3 runs omarchy-pocketd under proot; the shell connects; `omarchy-shell pocket.window open terminal` opens Pocket Term on bash with starship's prompt; `omarchy-shell shell summon omarchy.menu` opens Omarchy's menu; `omarchy-theme-set` runs in 5.1 s; `unix_chkpwd` accepts the image's password and refuses another; the run-time glyph atlases bake at density 3 (slot 21 6.7 MB, slot 22 9.3 MB).
+**Verified:** Bun 1.4.3 runs omarchy-pocketd under proot; the shell connects; `omarchy-shell pocket.window open terminal` opens Pocket Term on bash with starship's prompt; `omarchy-shell shell summon omarchy.menu` opens Omarchy's menu; `omarchy-theme-set` runs in 5.1 s; `unix_chkpwd` accepts the image's password and refuses another.
 
 ## Android in place of the system services
 
@@ -133,13 +133,13 @@ The Network panel is PocketJS's `system.wifi` ([omarchy-pocket.md](omarchy-pocke
 
 | Built | Left out |
 |---|---|
-| Discord, Hacker News, Home Assistant, Maps, Podcasts, X, YouTube | the Store and Spotify (omarchy-pocket's: the Store installs the RG DS Plus's variants, Spotify's speaker plays into PipeWire); Notes, Photos and Camera (capabilities the profile lacks); GitHub and Weather (4.2 and 4.4 MB paks at density 3, past the applet rules' 3 MiB) |
+| Discord, GitHub, Hacker News, Home Assistant, Maps, Podcasts, Weather, X, YouTube | the Store and Spotify (omarchy-pocket's: the Store installs the RG DS Plus's variants, Spotify's speaker plays into PipeWire); Notes, Photos and Camera (capabilities the profile lacks) |
 
 **Verified:** Hacker News opens from Omarchy's Apps beside a terminal, laid out at density 3, and its request reaches omarchy-pocketd.
 
 ## Build and install
 
-Needs the Android SDK and NDK (Homebrew's `android-commandlinetools` places are the defaults), `cargo-ndk`, the `aarch64-linux-android` Rust target, libclang (rquickjs ships no bindings for Android; bindgen writes them against the NDK's headers), zstd and bsdtar. The tools run on Bun 1.4.2 (`vendor/pocketjs/.bun-version`; an older Bun cannot read the lockfiles), after `bun install` in `vendor/pocketjs` and `daemon`, and `POCKETJS_ROOT=../pocketjs bun tools/setup.ts` in `vendor/applets` (it links the applets to PocketJS's packages).
+Needs the Android SDK and NDK (Homebrew's `android-commandlinetools` places are the defaults), `cargo-ndk`, the `aarch64-linux-android` Rust target, libclang (rquickjs ships no bindings for Android; bindgen writes them against the NDK's headers), zstd and bsdtar. The tools run on Bun 1.4.2 (`vendor/pocketjs/.bun-version`; an older Bun cannot read the lockfiles), after `bun install` in `vendor/pocketjs` and `daemon`; the applets need `git -C vendor/applets submodule update --init vendor/pocket-shell` for the kit.
 
 ```sh
 bun tools/omarchy-assets.ts         # once, as for the RG DS Plus
@@ -176,4 +176,3 @@ The version is `versionName` in `android/app/build.gradle.kts`; a release raises
 - **Voice input:** proot reaches no microphone; the image's ASR model is left out.
 - **Wi-Fi:** a network Android's own settings saved is forgotten in Android's panel, not from Omarchy's. A saved network with a wrong passphrase is forgotten (Y) and joined again.
 - **Burn-in protection:** the Thor's own "Burn-in Protection Refresher" (AYN's Odin settings) covers both displays from time to time while they are static, and takes the next input; Android lets an app neither turn it off nor draw over it.
-- **Applets:** GitHub and Weather wait for the applet budget or their atlases to fit at density 3.

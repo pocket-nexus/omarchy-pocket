@@ -6,6 +6,7 @@
 //   bun tools/uconsole.ts libs <ssh-host>    Mesa's libEGL, libGLESv2 and libgbm from the device, for the linker
 //   bun tools/uconsole.ts host               omarchy-pocket-host for the uConsole's profile (feature mesa)
 //   bun tools/uconsole.ts shell              the shell package for the uConsole's profile (uconsole/pocket.host.json)
+//                                            and the system font (tools/fonts.ts)
 //   bun tools/uconsole.ts applets [names]    the applets for the uConsole's profile
 //   bun tools/uconsole.ts deb                the package, from what the steps above and `bun tools/build.ts
 //                                            daemon` built: dist/uconsole/<version>/omarchy-pocket-uconsole_<version>_arm64.deb
@@ -29,8 +30,9 @@
 import { $ } from "bun";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
-import { compileLegacyApplet } from "./applet-config.ts";
+import { appletSources, compileApplets } from "./applets.ts";
 import { OUTPUTS as BUILT, SHIM_NAMES } from "./build.ts";
+import { FONT_FILES, putFonts } from "./fonts.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const POCKETJS = join(ROOT, "vendor", "pocketjs");
@@ -86,6 +88,7 @@ async function shell() {
   if (!existsSync(join(ROOT, "shell", "src", "generated", "menu.ts"))) throw new Error("no generated menu; run: bun tools/omarchy-assets.ts");
   mkdirSync(CACHE, { recursive: true });
   await $`bun ${join(POCKETJS, "tools", "pocket.ts")} compile --config ${SHELL_CONFIG} --target clockwork-uconsole --project-root . --plan-dir ${join(CACHE, "shell-plan")} --output ${OUTPUTS.shell}`.cwd(ROOT);
+  await putFonts(2, join(OUTPUTS.shell, ".."));
   console.log(`shell: ${OUTPUTS.shell}`);
 }
 
@@ -95,48 +98,20 @@ async function shell() {
  *  touch surface only, in a window). The Store and Spotify stay
  *  omarchy-pocket's (vendor/applets ONLY). */
 async function applets(names: string[]) {
-  process.env.POCKETJS_ROOT = POCKETJS;
-  const { APPS, ONLY, appContract } = await import("../vendor/applets/tools/apps.ts");
-  const { ROOT: APPLETS, VENDOR } = await import("../vendor/applets/tools/paths.ts");
-  const host = JSON.parse(readFileSync(join(ROOT, "uconsole", "pocket.host.json"), "utf8"));
-  const out = join(CACHE, "applets");
-  const source = join(out, "src");
-  mkdirSync(out, { recursive: true });
-  await $`rsync -a --delete --exclude dist --exclude .pocket --exclude node_modules ${APPLETS}/ ${source}/`;
-  rmSync(join(source, "node_modules"), { force: true, recursive: true });
-  await $`ln -s ${join(APPLETS, "node_modules")} ${join(source, "node_modules")}`;
-  mkdirSync(OUTPUTS.applets, { recursive: true });
-  const failed: string[] = [];
-  for (const name of names.length ? names : APPS) {
-    if (ONLY[name]) {
-      console.log(`applet: ${name} left out: ${ONLY[name].because}`);
-      continue;
-    }
-    const output = join(OUTPUTS.applets, `${name === "appstore" ? "store" : name}.pkb`);
-    const result = await compileLegacyApplet({
-      manifestPath: appContract(name),
-      projectRoot: source,
-      hostJsonPath: join(ROOT, "uconsole", "pocket.host.json"),
-      configPath: join(source, `.pocket.uconsole.${name}.host.config.ts`),
-      hostConfigModule: join(VENDOR, "framework", "src", "host-config.ts"),
-      logicalViewport: host.display.logicalViewports[0],
-      pocketCli: join(VENDOR, "tools", "pocket.ts"),
-      frameworkRoot: VENDOR,
-      outdir: join(out, "build", name),
-      planDir: join(out, "plans", name),
-      output,
-    });
-    if (!result.ok) {
-      if (result.refused) console.log(`applet: ${name} left out: ${result.refused}`);
-      else {
-        failed.push(name);
-        console.error(`${name}: ${result.stderr.split("\n").filter((l) => /error|Error/.test(l)).slice(0, 6).join("\n") || result.stderr.slice(-800)}`);
-      }
-      continue;
-    }
-    console.log(`applet: ${name}`);
-  }
-  if (failed.length) throw new Error(`applets that did not compile: ${failed.join(" ")}`);
+  const { APPS, ONLY } = await import("../vendor/applets/tools/apps.ts");
+  const host = join(ROOT, "uconsole", "pocket.host.json");
+  const chosen = (names.length ? names : APPS).filter((name) => {
+    if (ONLY[name]) console.log(`applet: ${name} left out: ${ONLY[name].because}`);
+    return !ONLY[name];
+  });
+  await compileApplets({
+    sources: await appletSources(join(CACHE, "applets-src")),
+    names: chosen,
+    host,
+    stage: JSON.parse(readFileSync(host, "utf8")).display.logicalViewports[0],
+    work: join(CACHE, "applets-work"),
+    output: (name) => join(OUTPUTS.applets, `${name}.pkb`),
+  });
 }
 
 function files(dir: string, base = dir): string[] {
@@ -158,7 +133,10 @@ function stage(dir: string, parts: Set<Part>) {
     chmodSync(join(dir, to), mode);
   };
   if (parts.has("host")) put(OUTPUTS.host, "usr/bin/omarchy-pocket-host", 0o755);
-  if (parts.has("shell")) put(OUTPUTS.shell, "usr/share/pocketjs/omarchy-pocket.pkb", 0o644);
+  if (parts.has("shell")) {
+    put(OUTPUTS.shell, "usr/share/pocketjs/omarchy-pocket.pkb", 0o644);
+    for (const name of FONT_FILES) put(join(OUTPUTS.shell, "..", name), `usr/share/pocketjs/${name}`, 0o644);
+  }
   if (parts.has("daemon")) {
     put(BUILT.daemon, `${OVERLAY}/usr/lib/omarchy-pocket/omarchy-pocketd.js`, 0o644);
     put(BUILT.wasm, `${OVERLAY}/usr/lib/omarchy-pocket/ghostty-vt.wasm`, 0o644);

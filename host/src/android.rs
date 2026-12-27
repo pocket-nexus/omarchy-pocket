@@ -52,6 +52,7 @@ mod bridge;
 mod children;
 mod compositor;
 mod egl;
+mod font;
 #[path = "gpu_android.rs"]
 mod gpu;
 mod guest;
@@ -381,6 +382,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         profile: profile.clone(),
     })
     .map_err(error)?;
+    font::give(&mut runtime, &font::beside(&options.package, "shell.font"));
     let (renderer, displays, compositor, windows) = gpu::open(&[(DisplayRole::Primary, top), (DisplayRole::Auxiliary, bottom)])?;
     let renderer = runtime.add_renderer(renderer).map_err(error)?;
     for display in displays {
@@ -389,13 +391,12 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let extent = profile.auxiliary_logical[0];
     runtime.add_input_source(Box::new(AndroidInput { extent: [extent[0] as f32, extent[1] as f32] })).map_err(error)?;
     runtime.set_package_source(Box::new(source)).map_err(error)?;
-    let repaint: guest::Repaint = Default::default();
     let traffic: guest::Traffic = Default::default();
     let profile_request: guest::ProfileRequest = Default::default();
     let bridge = std::rc::Rc::new(std::cell::RefCell::new(bridge::Bridge::new(Some(options.bridge.clone()))));
     let net = net::Hub::new(bridge.clone());
-    let children = children::Children::new(net.clone());
-    let mut guest = guest::BridgedGuest::new(bridge, repaint.clone(), traffic.clone(), profile_request.clone(), children.clone(), net);
+    let children = children::Children::new(net.clone(), font::beside(&options.package, "apps.font"));
+    let mut guest = guest::BridgedGuest::new(bridge, traffic.clone(), profile_request.clone(), children.clone(), net);
     guest.set_injected(Box::new(|| std::mem::take(&mut *shared().events.lock().unwrap())));
     // PocketJS's system.wifi: Android's WifiManager through the app's Wifi
     if let Some(java) = WIFI.get() {
@@ -435,7 +436,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         }
         runtime.advance().map_err(error)?;
         let app_frames = children.borrow_mut().tick(&mut runtime, &profile, &compositor);
-        let forced = new_windows || repaint.replace(false) || app_frames;
+        let forced = new_windows || app_frames;
         let (top, bottom) = presented.changed(&runtime)?;
         traffic.set(false);
         profile_request.set(None);
@@ -485,7 +486,7 @@ pub extern "system" fn Java_dev_pocketnexus_omarchy_Native_start(mut env: JNIEnv
     if let (Ok(vm), Ok(wifi)) = (env.get_java_vm(), env.new_global_ref(&wifi)) {
         let _ = WIFI.set((vm, wifi));
     }
-    // the daemon's paths (wallpaper tiles, glyph atlases, applets) lie under the Linux root
+    // the daemon's paths (wallpaper tiles, applets) lie under the Linux root
     guest::set_guest_root(string(&mut env, &root).into());
     let options = Options { package: string(&mut env, &package).into(), bridge: string(&mut env, &bridge).into() };
     let shared = shared();

@@ -103,11 +103,6 @@ export type Request =
   | { id: number; method: "bluetoothConnect"; mac: string }
   | { id: number; method: "bluetoothDisconnect"; mac: string }
   | { id: number; method: "bluetoothForget"; mac: string }
-  /** Characters the shell is about to draw; true when they need a new atlas
-   *  (an `atlas` event follows). */
-  | { id: number; method: "glyphs"; text: string }
-  /** The run-time atlases as they are now. */
-  | { id: number; method: "atlases" }
   /** Desktop entries that run in a terminal, for the Apps menu. */
   | { id: number; method: "apps" }
   /** The apps pinned under the Home map (daemon/pins.ts): ids, or null while nothing has been chosen. */
@@ -203,49 +198,16 @@ export interface App {
   hover?: boolean;
 }
 
-/** A run-time font atlas omarchy-pocketd baked (daemon/glyphs.ts). */
-export interface AtlasFile {
-  slot: number;
-  path: string;
-  gen: number;
-  glyphs: number;
-}
-
-/** Whether a code point needs a run-time glyph: it is outside every range the
- *  shell package bakes for all text (ASCII, Latin-1, general punctuation,
- *  arrows, box drawing and blocks, Braille). The Nerd Font icons in the
- *  private use areas count too: the package bakes only the menu's. */
-export function needsRuntimeGlyph(cp: number): boolean {
+/** Whether a code point is outside every range the shell package bakes for all
+ *  text (ASCII, Latin-1, general punctuation, arrows, box drawing and blocks,
+ *  Braille). Such a character comes from the system font (host/src/font.rs).
+ *  The Nerd Font icons in the private use areas count too: the package bakes
+ *  only the menu's. */
+export function outsidePackage(cp: number): boolean {
   if (cp <= 0x7e || (cp >= 0xa0 && cp <= 0xff)) return false;
   if ((cp >= 0x2010 && cp <= 0x205e) || (cp >= 0x2190 && cp <= 0x21ff) || (cp >= 0x2500 && cp <= 0x259f) || (cp >= 0x2800 && cp <= 0x28ff)) return false;
   return cp >= 0x100;
 }
-
-/** The Network panel's mark beside a secured network (Nerd Font
- *  nf-md-lock), drawn with the network's name from a run-time slot. */
-export const LOCK_ICON = "\u{f033e}";
-
-/** Emoji command-line tools print, drawn as the Nerd Font icon for the same
- *  thing: no face on the device has their outlines (Noto Color Emoji is
- *  bitmaps). starship marks a read-only directory with 🔒. */
-export const EMOJI_ICONS: Record<number, number> = {
-  0x1f512: 0xf023, // 🔒 lock
-  0x1f513: 0xf09c, // 🔓 unlock
-  0x2705: 0xf00c, // ✅ check
-  0x274c: 0xf00d, // ❌ cross
-  0x26a0: 0xf071, // ⚠ warning
-  0x1f680: 0xf135, // 🚀 rocket
-  0x1f4c1: 0xf07b, // 📁 folder
-  0x1f4e6: 0xf487, // 📦 package
-  0x1f40d: 0xe73c, // 🐍 python
-  0x1f980: 0xe7a8, // 🦀 rust
-  0x23f1: 0xf017, // ⏱ clock
-  0x1f527: 0xf0ad, // 🔧 wrench
-};
-
-/** The run-time CJK slots: 12 px for terminal cells, 14 px for text-sm. */
-export const CJK_SLOT_12 = 21;
-export const CJK_SLOT_14 = 22;
 
 /** One wallpaper texture: a raw RGBA8888 file of w x h pixels (powers of
  *  two) at (x, y) on the top panel's pixels (1024 x 768 unless the request
@@ -405,7 +367,7 @@ export type Event =
   /** Recognized text from the physical Menu key or a recording that reached its limit. */
   | { event: "voiceText"; text: string }
   /** Sent first on every bridge connection: what the shell knew of an
-   *  earlier daemon (terminals, atlases) may be gone. */
+   *  earlier daemon (terminals) may be gone. */
   | { event: "hello" }
   | { event: "state"; state: SystemState }
   /** An `omarchy-shell <target> <method> [args...]` call from Omarchy's CLI.
@@ -422,8 +384,6 @@ export type Event =
   | { event: "app"; id: number; textures?: number[]; error?: string; /** its media player streams */ media?: boolean; /** a text field's keyboard session is open */ typing?: boolean }
   /** a package window's app stopped */
   | { event: "appExit"; id: number; error: string }
-  /** New run-time glyph atlases to load (omarchyBridge.loadFontAtlas). */
-  | { event: "atlas"; atlases: AtlasFile[] }
   /** The uConsole's panel went dark (its power key) or lit again: the key
    *  that lights it does nothing else (daemon/uconsole.ts). */
   | { event: "screen"; dark: boolean }

@@ -18,8 +18,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { Text, View } from "@pocketjs/framework/components";
 import { after } from "@pocketjs/framework/clock";
-import { CJK_SLOT_14 } from "../../../daemon/protocol.ts";
-import { cjk } from "../glyphs.ts";
 import { keySink } from "../focus.ts";
 import { sendRepeat } from "../keys.ts";
 import { watching } from "../remote-input.ts";
@@ -308,7 +306,6 @@ export function Keyboard(props: { mode: KeyboardMode }) {
                 width: k.w - GAP,
                 insetT: (k.h - GAP) / 2 - (small(k) ? 7 : 9),
                 textColor: color(k.lit() ? "background" : latched(k) || (k.ime && chinese()) ? "accent" : fnKey(k) ? "foreground" : "bright_foreground"),
-                ...(k.ime && chinese() ? cjk("中", CJK_SLOT_14) : {}),
               }}
             >
               {label(k)}

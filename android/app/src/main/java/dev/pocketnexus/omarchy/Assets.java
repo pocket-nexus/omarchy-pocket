@@ -10,13 +10,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** The packages the app carries in its assets, copied to its files once per
- *  install or update: the runtime reads a package from a file. */
+/** The packages and the system font the app carries in its assets, copied to
+ *  its files once per install or update: the runtime reads both from files. */
 final class Assets {
     private Assets() {}
 
-    /** The handheld's shell package's path. */
+    /** The handheld's shell package's path; the system font lies beside it,
+     *  where host/src/font.rs looks for it. */
     static String shell(Context context, Handheld handheld) {
+        for (String font : new String[] {"shell.font", "apps.font"}) {
+            copy(context, "fonts/" + font, new File(context.getFilesDir(), font));
+        }
         File out = new File(context.getFilesDir(), "omarchy-pocket.pkb");
         copy(context, handheld.assets() + "/omarchy-pocket.pkb", out);
         return out.getAbsolutePath();

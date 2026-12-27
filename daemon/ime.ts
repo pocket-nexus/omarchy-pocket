@@ -15,15 +15,6 @@ const SYSTEM = "/usr/lib/omarchy-pocket";
 const RIME_DATA = "/usr/share/rime-data";
 const FILES = ["luna_pinyin.dict.yaml", "essay.txt", "default.yaml", "key_bindings.yaml", "punctuation.yaml", "symbols.yaml"];
 
-/** GB2312 level 1: the 3,755 most common characters, baked when input starts. */
-export function commonHanzi(): string {
-  const decoder = new TextDecoder("gbk");
-  let out = "";
-  for (let hi = 0xb0; hi <= 0xd7; hi++)
-    for (let lo = 0xa1; lo <= 0xfe && !(hi === 0xd7 && lo > 0xf9); lo++) out += decoder.decode(new Uint8Array([hi, lo]));
-  return out;
-}
-
 export class Ime {
   private engine: RimeEngine | null = null;
   private preparing: Promise<void> | null = null;

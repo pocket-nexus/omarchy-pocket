@@ -7,10 +7,7 @@
 //!
 //! `omarchyBridge.loadTexture(path, w, h)` uploads a raw RGBA8888 file the
 //! daemon wrote (a wallpaper tile) as a texture and returns its handle, or
-//! -1; `omarchyBridge.loadFontAtlas(path)` loads a FONT ATLAS file the daemon
-//! baked (run-time CJK glyphs) into its slot. Image and atlas bytes never
-//! cross the JSON bridge or the JS heap. A loaded atlas changes no draw list,
-//! so it asks for the next frame to be presented (`Repaint`).
+//! -1. Image bytes never cross the JSON bridge or the JS heap.
 //!
 //! `omarchyBridge.density` is the profile's raster density (2 on the RG DS
 //! Plus, 3 on the AYN Thor); the shell reads the surfaces' logical sizes
@@ -29,7 +26,7 @@ use crate::bridge::Bridge;
 use crate::{children, net, system};
 use pocket_guest_rquickjs::RquickjsGuest;
 use pocket_runtime::{Guest, GuestEnvironment, GuestFrame, OpArg, OpContext, OpResult, RuntimeError};
-use pocket_spec::op;
+use pocket_spec::{op, tex_format};
 use pocket_drivers::TextEvent;
 use rquickjs::{function::Opt, Coerced, FromJs, Function, Object};
 use std::{
@@ -41,7 +38,7 @@ use std::{
 /// Where the daemon's absolute paths are on this system's filesystem. On the
 /// RG DS Plus the daemon and the host share one root; on the Android handhelds the
 /// daemon runs in the app's Linux root under proot, so a path the shell hands
-/// over (a wallpaper tile, a glyph atlas, an applet package) lies under that
+/// over (a wallpaper tile, an applet package) lies under that
 /// root's directory, which the Android program sets once (`set_guest_root`).
 static GUEST_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
@@ -72,10 +69,14 @@ fn in_root(root: Option<&std::path::Path>, path: &std::path::Path) -> String {
     }
 }
 
-/// Set when the next frame must be presented though its draw lists are unchanged.
-pub type Repaint = Rc<Cell<bool>>;
+/// Whether a file's name is that of an app: a bundle of PocketJS's compiler
+/// (contracts/spec/bundle.ts BUNDLE_EXTENSION).
+fn is_bundle(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "pkb")
+}
+
 /// Set when lines arrived from the daemon this tick: something is going on
-/// (terminal output, an applet's request answered, a bake in progress).
+/// (terminal output, an applet's request answered).
 pub type Traffic = Rc<Cell<bool>>;
 
 /// Omarchy Pocket's power profile, as the daemon reports it; the clock floors
@@ -105,7 +106,6 @@ pub struct BridgedGuest {
     inner: RquickjsGuest,
     bridge: Rc<RefCell<Bridge>>,
     ops: Option<OpContext>,
-    repaint: Repaint,
     traffic: Traffic,
     profile: ProfileRequest,
     children: children::Shared,
@@ -121,22 +121,7 @@ pub struct BridgedGuest {
     trackball: Option<Rc<dyn Fn() -> [i32; 4]>>,
 }
 
-/// PSM_8888, the RGBA texture format of spec ops
-const PSM_8888: i64 = 3;
 const TEXTURE_MAX: usize = 512;
-
-/// Reads a FONT ATLAS file and loads it into the slot its header names.
-fn load_font_atlas(ops: &OpContext, path: &str) -> bool {
-    let Ok(bytes) = std::fs::read(host_path(path)) else { return false };
-    match ops.dispatch(op::LOAD_FONT_ATLAS as u16, &[OpArg::Bytes(&bytes)]) {
-        Ok(OpResult::Integer(ok)) => ok != 0,
-        Ok(_) => true,
-        Err(error) => {
-            eprintln!("omarchy-pocket-host: loading {path}: {error:?}");
-            false
-        }
-    }
-}
 
 /// Reads `path` (w*h RGBA8888) and uploads it; -1 when the file or the size is wrong.
 fn load_texture(ops: &OpContext, path: &str, w: usize, h: usize) -> i64 {
@@ -147,7 +132,7 @@ fn load_texture(ops: &OpContext, path: &str, w: usize, h: usize) -> i64 {
     if bytes.len() != w * h * 4 {
         return -1;
     }
-    let args = [OpArg::Bytes(&bytes), OpArg::Integer(w as i64), OpArg::Integer(h as i64), OpArg::Integer(PSM_8888)];
+    let args = [OpArg::Bytes(&bytes), OpArg::Integer(w as i64), OpArg::Integer(h as i64), OpArg::Integer(tex_format::RGBA8 as i64)];
     match ops.dispatch(op::UPLOAD_TEXTURE as u16, &args) {
         Ok(OpResult::Integer(handle)) => handle,
         Ok(_) => -1,
@@ -159,8 +144,8 @@ fn load_texture(ops: &OpContext, path: &str, w: usize, h: usize) -> i64 {
 }
 
 impl BridgedGuest {
-    pub fn new(bridge: Rc<RefCell<Bridge>>, repaint: Repaint, traffic: Traffic, profile: ProfileRequest, children: children::Shared, net: net::Shared) -> Self {
-        Self { inner: RquickjsGuest::default(), bridge, ops: None, repaint, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None }
+    pub fn new(bridge: Rc<RefCell<Bridge>>, traffic: Traffic, profile: ProfileRequest, children: children::Shared, net: net::Shared) -> Self {
+        Self { inner: RquickjsGuest::default(), bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None }
     }
 
     /// The device's provider of PocketJS's system.wifi (system.rs).
@@ -192,19 +177,9 @@ impl BridgedGuest {
                     bridge.borrow_mut().send(&line);
                 })?,
             )?;
-            let texture_ops = ops.clone();
             object.set(
                 "loadTexture",
-                Function::new(ctx.clone(), move |path: String, w: u32, h: u32| load_texture(&texture_ops, &path, w as usize, h as usize))?,
-            )?;
-            let repaint = self.repaint.clone();
-            object.set(
-                "loadFontAtlas",
-                Function::new(ctx.clone(), move |path: String| {
-                    let ok = load_font_atlas(&ops, &path);
-                    repaint.set(repaint.get() || ok);
-                    ok
-                })?,
+                Function::new(ctx.clone(), move |path: String, w: u32, h: u32| load_texture(&ops, &path, w as usize, h as usize))?,
             )?;
             let profile = self.profile.clone();
             object.set(
@@ -225,7 +200,7 @@ impl BridgedGuest {
                 // w, h: the touch surface's logical size, the tile's
                 Function::new(ctx.clone(), move |path: String, w: Opt<u32>, h: Opt<u32>| -> i64 {
                     let path = host_path(&path);
-                    if path.extension().is_some_and(|e| e == "pocket") && path.is_file() {
+                    if is_bundle(&path) && path.is_file() {
                         apps.borrow_mut().open(path, w.0.zip(h.0).map(|(w, h)| [w, h])) as i64
                     } else {
                         -1
@@ -264,8 +239,7 @@ impl BridgedGuest {
                     apps.borrow_mut().input(id, buttons, contacts);
                 })?,
             )?;
-            // the surfaces' pixels per point: the wallpaper's tiles and the
-            // run-time glyph atlases are made for it
+            // the surfaces' pixels per point: the wallpaper's tiles are made for it
             object.set("density", self.density)?;
             if let Some(take) = self.trackball.clone() {
                 object.set("trackball", Function::new(ctx.clone(), move || take().to_vec())?)?;
@@ -377,8 +351,16 @@ impl Guest for BridgedGuest {
 
 #[cfg(test)]
 mod tests {
-    use super::in_root;
+    use super::{in_root, is_bundle};
     use std::path::Path;
+
+    #[test]
+    fn a_window_opens_the_compilers_bundles() {
+        let spec = include_str!("../../vendor/pocketjs/contracts/spec/bundle.ts");
+        let extension = spec.split("BUNDLE_EXTENSION = \"").nth(1).and_then(|rest| rest.split('"').next()).unwrap();
+        assert!(is_bundle(Path::new(&format!("/usr/share/omarchy-pocket/applets/hn{extension}"))));
+        assert!(!is_bundle(Path::new("/usr/share/omarchy-pocket/applets/hn.font")));
+    }
 
     #[test]
     fn a_package_under_the_root_goes_by_its_name_in_the_root() {
