@@ -5,6 +5,7 @@
 // `omarchy.bar syncHidden`.
 import { existsSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { F9900 } from "./f9900.ts";
 import type { BarSettings, IdleSettings } from "./protocol.ts";
 
 interface Widget {
@@ -36,7 +37,8 @@ export class Bar {
   idle(): IdleSettings {
     const idle = this.config().idle ?? {};
     return {
-      screensaver: idle.screensaver ?? 150,
+      // the f9900 turns its own screen off, and that is its rest
+      screensaver: idle.screensaver ?? (F9900 ? 0 : 150),
       lock: idle.lock ?? 0,
       screensaverOff: existsSync(join(this.state, "toggles", "screensaver-off")),
       stayAwake: existsSync(join(this.state, "indicators", "stay-awake")),

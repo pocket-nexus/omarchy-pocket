@@ -15,6 +15,7 @@ import {
 } from "../vendor/pocketjs/contracts/spec/bundle.ts";
 import type { ResolvedBuildPlan } from "../vendor/pocketjs/framework/compiler/plan.ts";
 import type { App } from "./protocol.ts";
+import { F9900, phoneApps } from "./f9900.ts";
 
 /** Desktop entry field codes (%f %U %i ...) carry nothing for a terminal launch. */
 const stripCodes = (exec: string) => exec.replace(/\s+%[a-zA-Z]/g, "").trim();
@@ -248,6 +249,12 @@ function applets(home: string): App[] {
 }
 
 export function apps(home: string): App[] {
+  // the f9900 opens its own desktop's apps too, over the shell
+  if (F9900) {
+    const own = applets(home);
+    const taken = new Set(own.map((a) => a.name));
+    return [...phoneApps(home).map((a) => (taken.has(a.name) ? { ...a, name: `${a.name} (phone)` } : a)), ...own];
+  }
   return [...applets(home), ...terminalApps(home)];
 }
 

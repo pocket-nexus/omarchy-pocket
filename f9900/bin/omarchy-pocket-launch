@@ -1,0 +1,12 @@
+#!/bin/bash
+# One of the phone's own apps, by its desktop file or that file's name. It
+# starts under the user's service manager with that manager's environment, as
+# the phone's home screen starts it, and lives on without this shell.
+entry=$1
+if [[ $entry != */* ]]; then
+  for dir in "$HOME/.local/share/applications" "$HOME/.local/share/flatpak/exports/share/applications" /var/lib/flatpak/exports/share/applications /usr/share/applications; do
+    [[ -r $dir/$1.desktop ]] && { entry=$dir/$1.desktop; break; }
+  done
+fi
+[[ -r $entry ]] || { echo "No app $1 on this phone" >&2; exit 1; }
+exec systemd-run --user --quiet --collect -p ExitType=cgroup --slice=app.slice gio launch "$entry" >/dev/null 2>&1

@@ -40,6 +40,12 @@ libc = "0.2.191"
 pocket-gles.workspace = true
 pocket-gles2.workspace = true
 drm = { version = "0.14.1", default-features = false }
+# the f9900's window (feature `wayland`); libwayland itself is opened at run
+# time, the one the phone's EGL uses
+wayland-client = { version = "0.31", optional = true }
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"], optional = true }
+wayland-protocols = { version = "0.32", features = ["client"], optional = true }
+wayland-egl = { version = "0.32", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 pocket-gles.workspace = true
@@ -59,3 +65,6 @@ pocket-profile-build.workspace = true
 # Mesa's libEGL, libGLESv2 and libgbm in place of libmali.so.1: the
 # ClockworkPi uConsole's VideoCore VI (tools/uconsole.ts builds with it)
 mesa = []
+# A window of a Wayland desktop in place of KMS and evdev: the f9900 phone
+# (tools/f9900.ts builds with it and `mesa`)
+wayland = ["dep:wayland-client", "dep:wayland-backend", "dep:wayland-protocols", "dep:wayland-egl"]

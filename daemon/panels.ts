@@ -7,6 +7,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ANDROID, androidCommand, androidState } from "./android.ts";
+import * as phone from "./f9900.ts";
 import type { WifiStatus } from "../shell/src/wifi.ts";
 import { VOLUME_MAX, type AudioDevice, type AudioPanel, type BluetoothDevice, type BluetoothPanel, type NetworkPanel, type PowerPanel, type WifiNetwork } from "./protocol.ts";
 
@@ -154,6 +155,7 @@ export async function audio(): Promise<AudioPanel> {
     const a = androidState().audio;
     return { outputs: a ? [{ name: "android", label: "Media", volume: a.volume, muted: a.muted, current: true }] : [], inputs: [] };
   }
+  if (phone.F9900) return phone.audioPanel();
   const [sinks, sources, sink, source] = await Promise.all([
     exec(["pactl", "-f", "json", "list", "sinks"]),
     exec(["pactl", "-f", "json", "list", "sources"]),
@@ -169,6 +171,7 @@ export async function audioSet(kind: "sink" | "source", name: string, change: { 
     if (change.muted !== undefined) androidCommand({ command: "mute", muted: change.muted });
     return;
   }
+  if (phone.F9900) return phone.audioSet(kind, name, change);
   // wpctl talks to PipeWire itself; pactl goes through pipewire-pulse and answers later
   if (change.volume !== undefined) await must(["wpctl", "set-volume", name, `${Math.max(0, Math.min(VOLUME_MAX, Math.round(change.volume)))}%`]);
   if (change.muted !== undefined) await must(["pactl", `set-${kind}-mute`, name, change.muted ? "1" : "0"]);
@@ -251,6 +254,8 @@ async function setProfile(name: string) {
 
 export async function power(): Promise<PowerPanel> {
   if (ANDROID) return { profiles: [...PROFILES], profile: profile(), brightness: androidState().brightness };
+  // the phone keeps its own clocks: no profiles to choose from
+  if (phone.F9900) return { profiles: [], profile: profile(), brightness: await phone.brightness() };
   return { profiles: [...PROFILES], profile: profile(), brightness: brightness() };
 }
 
@@ -294,6 +299,8 @@ export async function powerSet(change: { profile?: string; brightness?: number }
   if (change.profile) await setProfile(change.profile);
   if (change.brightness !== undefined && ANDROID) {
     androidCommand({ command: "brightness", percent: Math.max(5, Math.min(100, Math.round(change.brightness))) });
+  } else if (change.brightness !== undefined && phone.F9900) {
+    await phone.setBrightness(change.brightness);
   } else if (change.brightness !== undefined) {
     const percent = Math.max(5, Math.min(100, Math.round(change.brightness)));
     await Promise.all(BACKLIGHTS.map((device) => setBacklight(device, percent)));

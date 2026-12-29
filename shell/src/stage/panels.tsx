@@ -37,8 +37,9 @@ import { fieldSink, setFieldSink, type KeySink } from "../keys.ts";
 import { showOsd } from "./osd.tsx";
 import { toast } from "./toasts.tsx";
 import { state } from "../system.ts";
+import { CARD_HEADER_H, CARD_ROW_H, F9900 } from "../screen.ts";
 import { color } from "../theme.ts";
-import { CARD_H, CARD_W } from "./geometry.ts";
+import { CARD_BOX, CARD_ROWS, CARD_RULE, CARD_W } from "./geometry.ts";
 import { createList, List } from "../deck/list.tsx";
 import type { TouchFrame } from "../touch.ts";
 import { showQr } from "./qrsheet.tsx";
@@ -64,9 +65,9 @@ interface Row {
   forget?(): void;
 }
 
-const HEADER_H = 26;
-const ROW_H = 22;
-const ROWS = Math.floor((CARD_H - HEADER_H - 4) / ROW_H);
+const HEADER_H = CARD_HEADER_H;
+const ROW_H = CARD_ROW_H;
+const ROWS = CARD_ROWS;
 const REFRESH_EVERY = 4;
 /** system.wifi's status is the host's last reading: the Network panel reads it every second */
 const WIFI_EVERY = 1;
@@ -79,6 +80,10 @@ const LOGOUT = "\u{f0343}";
 const ONLINE = "\u{f0765}";
 const OFFLINE = "\u{f0766}";
 const STEP = 5;
+/** the f9900's speaker has nothing above PulseAudio's 100% */
+const LOUDEST = F9900 ? 100 : VOLUME_MAX;
+/** the width at a level row's end whose halves step it down and up (f9900) */
+const ADJUST_W = 120;
 
 const [panel, setPanel] = createSignal<PanelName | null>(null);
 /** the highlighted row, by its label: rows come and go and reorder as the
@@ -277,9 +282,9 @@ function deviceRows(kind: "sink" | "source", list: AudioDevice[], title: string,
       value: current.muted ? "Muted" : `${Math.round(level())}%`,
       activate: () => change("", request({ method: "audioSet", kind, name: current.name, muted: !current.muted }), title),
       adjust: (delta) =>
-        slide(id, Math.max(0, Math.min(VOLUME_MAX, level() + delta * STEP)), (volume) => request({ method: "audioSet", kind, name: current.name, volume }), title, {
+        slide(id, Math.max(0, Math.min(LOUDEST, level() + delta * STEP)), (volume) => request({ method: "audioSet", kind, name: current.name, volume }), title, {
           icon: kind === "sink" ? "\u{f057e}" : "\u{f036c}",
-          max: VOLUME_MAX,
+          max: LOUDEST,
         }),
     });
   }
@@ -534,9 +539,13 @@ export function panelKey(name: string) {
  *  acts, a drag scrolls. */
 export function panelTouch(frame: TouchFrame) {
   for (const tap of frame.taps) if (!tap.moved && tap.y < HEADER_H) return closePanel();
-  list.touch(frame, rows().length, (at) => {
-    if (at === index()) rows()[at]?.activate?.();
-    else setIndex(at);
+  list.touch(frame, rows().length, (at, x) => {
+    const again = at === index();
+    setIndex(at);
+    const row = rows()[at];
+    // a finger on a row (f9900) acts at once, and at a level's arrows steps it
+    if (F9900 && row?.adjust && x > CARD_W - 8 - ADJUST_W) return row.adjust(x > CARD_W - 8 - ADJUST_W / 2 ? 1 : -1);
+    if (F9900 || again) row?.activate?.();
   });
 }
 
@@ -545,13 +554,13 @@ export const panelTitle = () => TITLES[panel() ?? "network"];
 
 export function Panels() {
   return (
-    <View class={C.card} style={{ bgColor: color("darker_background") }}>
+    <View class={C.card} style={{ ...CARD_BOX, bgColor: color("darker_background") }}>
       <Text class={C.crumbs} style={{ textColor: color("accent") }}>{TITLES[panel() ?? "network"]}</Text>
       <Text class="absolute right-[12] top-[6] font-mono text-xs leading-[16]" style={{ textColor: color(busy() ? "accent" : "dark_foreground") }}>
         {busy()}
       </Text>
-      <View class={C.cardRule} style={{ bgColor: color("muted") }} />
-      <List state={list} items={rows} top={HEADER_H} rowH={ROW_H} width={CARD_W - 16} selected={index}>
+      <View class={C.cardRule} style={{ ...CARD_RULE, bgColor: color("muted") }} />
+      <List state={list} items={rows} top={HEADER_H} rowH={ROW_H} pad={(ROW_H - 22) / 2} width={CARD_W - 16} selected={index}>
         {(row, at) => (
           <>
             <Text class={C.icon} style={{ textColor: color(at === index() ? "accent" : "dark_foreground") }}>{row().icon}</Text>
@@ -560,7 +569,7 @@ export function Panels() {
             </Text>
             <Show when={row().value !== undefined || row().checked}>
               <Text class={C.chevron} style={{ textColor: color(row().checked ? "accent" : "foreground") }}>
-                {row().checked && row().value === undefined ? CHECK : (row().value ?? "")}
+                {row().checked && row().value === undefined ? CHECK : F9900 && row().adjust ? `\u{f0141} ${row().value ?? ""} \u{f0142}` : (row().value ?? "")}
               </Text>
             </Show>
           </>

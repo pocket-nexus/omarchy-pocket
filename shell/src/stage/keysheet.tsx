@@ -9,7 +9,7 @@ import { keySheet } from "../chords.ts";
 import { color } from "../theme.ts";
 import { layout } from "../workspaces.ts";
 import { SHEET_H, SHEET_W } from "./geometry.ts";
-import { UCONSOLE } from "../screen.ts";
+import { BAR_H, F9900, UCONSOLE } from "../screen.ts";
 
 const [open, setOpen] = createSignal(false);
 export const sheetOpen = open;
@@ -19,7 +19,7 @@ export const closeSheet = () => setOpen(false);
 const LINE = 15;
 /** two columns across the sheet (236 on the RG DS Plus) */
 const COL_W = Math.floor((SHEET_W - 16) / 2);
-const KEYS_W = UCONSOLE ? 118 : 96;
+const KEYS_W = F9900 ? 46 : UCONSOLE ? 118 : 96;
 /** keySheet's groups by column: the uConsole's three (START and SUPER's
  *  controls; the keyboard with SUPER and the controls without it), the
  *  shoulders' four */
@@ -69,15 +69,15 @@ export function KeySheet() {
   return (
     <Show when={open()}>
       <View
-        class="absolute left-[12] top-[24] rounded-md border-[1]"
-        style={{ width: SHEET_W, height: SHEET_H, bgColor: color("background", 0.96), borderColor: color("accent") }}
+        class="absolute left-[12] rounded-md border-[1]"
+        style={{ insetT: BAR_H + 6, width: SHEET_W, height: SHEET_H, bgColor: color("background", 0.96), borderColor: color("accent") }}
         ref={(node: NodeMirror) => {
           jump(node, "opacity", 0);
           animate(node, "opacity", 1, { dur: 150, easing: "out" });
         }}
       >
         <Text class="absolute left-[12] top-[8] font-mono text-sm leading-[16]" style={{ textColor: color("bright_foreground") }}>Keys</Text>
-        <Text class="absolute right-[12] top-[9] font-mono text-xs leading-[14]" style={{ textColor: color("dark_foreground") }}>{UCONSOLE ? "START + SELECT or Esc closes" : "L1 + SELECT closes"}</Text>
+        <Text class="absolute right-[12] top-[9] font-mono text-xs leading-[14]" style={{ textColor: color("dark_foreground") }}>{F9900 ? "a tap closes" : UCONSOLE ? "START + SELECT or Esc closes" : "L1 + SELECT closes"}</Text>
         <View class="absolute left-[12] top-[30] h-[1]" style={{ width: SHEET_W - 24, bgColor: color("muted") }} />
         <Column x={0 + 12} groups={COLUMNS[0]!} />
         <Column x={12 + COL_W} groups={COLUMNS[1]!} />

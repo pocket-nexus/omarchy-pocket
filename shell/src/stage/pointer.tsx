@@ -21,15 +21,14 @@ import type { Contact, TouchFrame } from "../touch.ts";
 import { BORDER } from "../wm.ts";
 import { act, focus, focusWindow, focused, layout, placements, windowAt, windowById, WORKSPACES } from "../workspaces.ts";
 import { toggleMenu } from "./menu.tsx";
-import { card, cardTouch, closeCard, onCard } from "./card.tsx";
-import { CARD_X, CARD_Y } from "./geometry.ts";
-import { barIndicators, barShown } from "./bar.tsx";
+import { cardTop, card, cardTouch, closeCard, onCard } from "./card.tsx";
+import { CARD_X } from "./geometry.ts";
+import { barIndicators, barShown, LOGO_W, SLOT, STATUS_X, WS_W, WS_X } from "./bar.tsx";
 import { perform } from "../actions.ts";
 import { showPanel } from "./panels.tsx";
 import { HEADER_H } from "./windows.tsx";
-import { STAGE_H, STAGE_W } from "../screen.ts";
+import { BAR_H, F9900, STAGE_H, STAGE_W } from "../screen.ts";
 
-const BAR_H = 18;
 let x = Math.round(STAGE_W / 2);
 let y = Math.round(STAGE_H / 2);
 let node: NodeMirror | undefined;
@@ -79,23 +78,22 @@ function appletPoint(px: number, py: number): { app: number; x: number; y: numbe
   return sx >= 0 && sx < s.w && sy >= 0 && sy < s.h ? { app: s.app, x: sx, y: sy } : null;
 }
 
-/** the bar's indicators from the right edge, as stage/bar.tsx lays them out */
-const SLOT = 20;
-
 /** The workspace number at bar x `px`, or null. */
 const workspaceAt = (px: number) => {
-  for (let n = 0; n < WORKSPACES; n++) if (px >= 22 + n * 14 && px < 36 + n * 14) return n;
+  for (let n = 0; n < WORKSPACES; n++) if (px >= WS_X + n * WS_W && px < WS_X + (n + 1) * WS_W) return n;
   return null;
 };
 
 function barClick(px: number) {
   // Omarchy's logo opens its menu, as the function row's does
-  if (px < 20) return toggleMenu();
+  if (px < LOGO_W) return toggleMenu();
   const n = workspaceAt(px);
   if (n !== null) return focus(n);
   const indicators = barIndicators(state());
-  const at = Math.floor((STAGE_W - 8 - px) / SLOT);
-  if (px < STAGE_W - 8 && at >= 0 && at < indicators.length) return showPanel(indicators[at]!.name);
+  const at = Math.floor((STAGE_W - STATUS_X - px) / SLOT);
+  if (F9900 && px >= STAGE_W - STATUS_X) return showPanel(indicators[0]!.name);
+  if (px < STAGE_W - STATUS_X && at >= 0 && at < indicators.length) return showPanel(indicators[at]!.name);
+  if (F9900) return; // no layout name on its bar
   // the layout's name, right-aligned before the indicators (bar.tsx): dwindle or scroll
   const right = STAGE_W - 16 - SLOT * indicators.length;
   if (px >= right - layout().length * MONO_XS - 6 && px < right + 4) perform("layout");
@@ -134,6 +132,12 @@ export function carryWindowTo(ws: number) {
  *  `frames` last (a click) or while held (a drag, `follow`ing the pointer,
  *  or a scroll, moved by the fingers). */
 let touch: { app: number; frames: number; held: boolean; follow: boolean; at: { x: number; y: number } } | null = null;
+
+/** The pointer at (px, py) at once: where a finger landed (finger.ts). */
+export function putPointer(px: number, py: number) {
+  x = Math.max(0, Math.min(STAGE_W - 1, px));
+  y = Math.max(0, Math.min(STAGE_H - 1, py));
+}
 
 export function movePointer(dx: number, dy: number) {
   const nx = Math.max(0, Math.min(STAGE_W - 1, x + dx));
@@ -193,7 +197,7 @@ export function releasePointer() {
 export function click() {
   if (card()) {
     if (!onCard(x, y)) return closeCard();
-    const at: Contact = { id: 1, x: x - CARD_X, y: y - CARD_Y, frames: 2, start: { x: x - CARD_X, y: y - CARD_Y }, dx: 0, dy: 0, moved: false };
+    const at: Contact = { id: 1, x: x - CARD_X, y: y - cardTop(), frames: 2, start: { x: x - CARD_X, y: y - cardTop() }, dx: 0, dy: 0, moved: false };
     return cardTouch({ raw: 0, down: [], presses: [], taps: [at] } satisfies TouchFrame);
   }
   if (onBar(y)) return barClick(x);

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Runs one of daemon/f9900-cli.ts's commands: linked here under each one's name.
+home=$(dirname "$(dirname "$(readlink -f "$0")")")
+export OMARCHY_POCKET_PLATFORM=f9900 OMARCHY_PATH=$home/omarchy
+exec "$home/f9900-pocketd" "$home/cli.js" "${0##*/}" "$@"

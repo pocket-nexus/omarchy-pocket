@@ -41,3 +41,9 @@ export function bluetoothGlyph(bluetooth: SystemState["bluetooth"]): string {
   if (!bluetooth) return "";
   return bluetooth.powered ? "\u{f00af}" : "\u{f00b2}";
 }
+
+/** A phone's mobile signal in bars (nf-md-signal_cellular): the f9900's. */
+export function cellularGlyph(cellular: NonNullable<SystemState["cellular"]>): string {
+  if (!cellular.connected) return "\u{f08bf}";
+  return cellular.signal >= 67 ? "\u{f08be}" : cellular.signal >= 34 ? "\u{f08bd}" : cellular.signal > 0 ? "\u{f08bc}" : "\u{f08bf}";
+}

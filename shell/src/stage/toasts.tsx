@@ -9,6 +9,7 @@ import { Text, View } from "@pocketjs/framework/components";
 import { after } from "@pocketjs/framework/clock";
 import { onEvent, request } from "../bridge.ts";
 import { C } from "../classes.ts";
+import { BAR_H, F9900, STAGE_W } from "../screen.ts";
 import { color } from "../theme.ts";
 
 export interface Toast {
@@ -52,6 +53,16 @@ export function actOnNewest(run: boolean) {
   return true;
 }
 
+/** A finger at stage point (x, y): the notice there runs and goes. */
+export function toastTap(x: number, y: number): boolean {
+  const at = Math.floor((y - BAR_H - 6) / 58);
+  const t = x >= STAGE_W - 256 && y >= BAR_H + 6 ? toasts().slice(0, LIMIT)[at] : undefined;
+  if (!t) return false;
+  if (t.id < 0) drop(t.id);
+  else void request(t.actionable ? { method: "notifyInvoke", notice: t.id, action: -1 } : { method: "notifyDismiss", notice: t.id });
+  return true;
+}
+
 onEvent((event) => {
   if (event.event === "notify") {
     const n = event.notice;
@@ -72,12 +83,12 @@ export function Toasts() {
       {(t, index) => (
         <View
           class={C.toast}
-          style={{ insetT: 24 + index() * 58, bgColor: color("background", 0.97), borderColor: color(t.tone === "error" ? "red" : "accent") }}
+          style={{ insetT: BAR_H + 6 + index() * 58, bgColor: color("background", 0.97), borderColor: color(t.tone === "error" ? "red" : "accent") }}
         >
           <Text class={C.toastIcon} style={{ textColor: color(t.tone === "error" ? "red" : "accent") }}>{t.icon}</Text>
           <Text class={C.toastTitle} style={{ textColor: color("bright_foreground") }}>{t.title}</Text>
           <Text class={C.toastBody} style={{ textColor: color("foreground") }}>{t.body}</Text>
-          <Show when={index() === 0 && t.actionable}>
+          <Show when={index() === 0 && t.actionable && !F9900}>
             <Text class={C.toastKeys} style={{ textColor: color("dark_foreground") }}>Y open  X close</Text>
           </Show>
         </View>

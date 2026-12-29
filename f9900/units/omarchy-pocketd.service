@@ -1,0 +1,16 @@
+[Unit]
+Description=Omarchy Pocket's daemon: terminals, themes, panels
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Environment=OMARCHY_POCKET_PLATFORM=f9900
+Environment=OMARCHY_PATH=%h/.local/share/omarchy-pocket/omarchy
+Environment=PATH=%h/.local/share/omarchy-pocket/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games
+WorkingDirectory=%h
+ExecStart=%h/.local/share/omarchy-pocket/f9900-pocketd %h/.local/share/omarchy-pocket/omarchy-pocketd.js
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

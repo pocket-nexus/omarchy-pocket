@@ -12,12 +12,15 @@ import "./applets/notes.tsx";
 import "./applets/pictures.tsx";
 import { request } from "./bridge.ts";
 import { closePackage, openPackage } from "./packages.ts";
+import { F9900 } from "./screen.ts";
 import { serve } from "./system.ts";
 import { openTerminal } from "./term/store.ts";
 import { current, find, focus, focused, setSlowMotion, WORKSPACES, windowsOn } from "./workspaces.ts";
 
 export function openWindow(name: string): boolean {
   if (name === "terminal") openTerminal();
+  // the f9900 has no omarchy-agent; pi is the coding agent it carries
+  else if (name === "agent" && F9900) openTerminal(["pi"], "Agent");
   else if (name === "agent") openTerminal(["omarchy-agent", "--inline", "--pick"], "Agent");
   else if (appletById(name)) openApplet(name);
   else if (name) openPackageNamed(name);
@@ -30,7 +33,8 @@ export function openWindow(name: string): boolean {
 function openPackageNamed(name: string) {
   const wanted = name.toLowerCase();
   void request<{ id: string; name: string; applet?: string; aux?: boolean; appletSurface?: boolean; pad?: boolean; hover?: boolean }[]>({ method: "apps" }).then((apps) => {
-    const app = apps.find((a) => {
+    // the f9900's own apps are in the list too, and it has a Weather of its own
+    const app = apps.filter((a) => a.applet).find((a) => {
       const id = a.id.toLowerCase();
       return id === wanted || id === `${wanted}.pkb` || a.name.toLowerCase() === wanted;
     });

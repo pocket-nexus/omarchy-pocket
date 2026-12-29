@@ -12,7 +12,8 @@ import { onEvent, request } from "./bridge.ts";
 import type { KeySink } from "./keys.ts";
 import { watching } from "./watch.ts";
 import { toast } from "./stage/toasts.tsx";
-import { closeWindow, find, open, type Win } from "./workspaces.ts";
+import { F9900 } from "./screen.ts";
+import { closeWindow, find, open, type Win, current, focus, occupied, WORKSPACES } from "./workspaces.ts";
 
 interface AppBridge {
   openApp(path: string): number;
@@ -144,6 +145,11 @@ const isApp = (id: number) => (w: Win) => w.kind === "app" && w.app === id;
 export function openPackage(path: string, title: string, aux: boolean, applet = false, traits?: AppletTraits) {
   const id = host?.openApp?.(path) ?? -1;
   if (id < 0) return toast({ icon: ERROR, title, body: "This host cannot run packages", tone: "error" });
+  // half of the f9900's stage is too narrow for an applet (MIN_SCALE): it gets a workspace of its own
+  if (F9900 && applet && occupied(current())) {
+    const empty = Array.from({ length: WORKSPACES }, (_, ws) => ws).find((ws) => !occupied(ws));
+    if (empty !== undefined) focus(empty);
+  }
   open({ kind: "app", app: id, path, title, aux, appletSurface: applet, pad: applet && traits?.pad === true, hover: applet && traits?.hover === true });
   if (applet && traits === undefined) learnTraits(path);
 }

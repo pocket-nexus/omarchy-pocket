@@ -6,12 +6,12 @@
 // gamepad's A is Enter, B Backspace and START clears the field.
 import { createSignal, Show } from "solid-js";
 import { Text, View } from "@pocketjs/framework/components";
-import { onEvent, request } from "../bridge.ts";
+import { onEvent, request, run } from "../bridge.ts";
 import { C } from "../classes.ts";
 import { setFieldSink } from "../keys.ts";
 import { serve } from "../system.ts";
 import { color } from "../theme.ts";
-import { STAGE_H, STAGE_W, UCONSOLE } from "../screen.ts";
+import { F9900, STAGE_H, STAGE_W, UCONSOLE } from "../screen.ts";
 
 /** the clock's block sits on the stage's middle (192 on the RG DS Plus) */
 const MIDDLE = Math.round(STAGE_H / 2);
@@ -39,6 +39,8 @@ function verify() {
 }
 
 export function lock() {
+  // the f9900's own lock screen, which takes calls and wakes with the phone (f9900/bin)
+  if (F9900) return void run("omarchy-pocket-session lock");
   if (locked()) return;
   setLocked(true);
   setPassword("");

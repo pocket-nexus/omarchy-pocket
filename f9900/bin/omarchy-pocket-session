@@ -1,0 +1,24 @@
+#!/bin/bash
+# Omarchy Pocket as this phone's desktop. It runs full screen over the
+# phone's own (Phosh), which keeps calls, messages, notifications and the lock.
+#
+#   omarchy-pocket-session home       leave it for the phone's home screen, until `show`
+#   omarchy-pocket-session show       bring it up again (its icon on the home screen does this)
+#   omarchy-pocket-session off        out of the way for good: it no longer starts by itself
+#   omarchy-pocket-session on         the default desktop again, now and at every start
+#   omarchy-pocket-session status
+#   omarchy-pocket-session lock | reboot | shutdown     the phone's own
+units=(omarchy-pocketd.service omarchy-pocket.service)
+manager() { busctl --user call org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager "$1" >/dev/null; }
+case $1 in
+  home) systemctl --user stop omarchy-pocket.service ;;
+  # running already: Phosh brings its window up when its icon is tapped
+  show) systemctl --user start omarchy-pocket.service ;;
+  off) systemctl --user disable --now "${units[@]}" ;;
+  on) systemctl --user enable --now "${units[@]}" ;;
+  status) systemctl --user is-active "${units[@]}"; systemctl --user is-enabled "${units[@]}" ;;
+  lock) busctl --user call org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver Lock >/dev/null ;;
+  reboot) manager Reboot ;;
+  shutdown) manager Shutdown ;;
+  *) sed -n '2,/^units/s/^# \{0,1\}//p' "$0" | sed '$d'; exit 2 ;;
+esac

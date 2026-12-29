@@ -8,7 +8,7 @@ import { fieldSink } from "../keys.ts";
 import { color } from "../theme.ts";
 import { STAGE_H, STAGE_W } from "../screen.ts";
 
-const W = 400;
+const W = Math.min(400, STAGE_W - 16);
 const H = 46;
 
 export function FieldLine() {

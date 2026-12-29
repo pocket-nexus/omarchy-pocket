@@ -18,8 +18,9 @@ import { labelForPath, loadRows, nameForPath } from "../generated/image-picker-m
 import { previewWallpaper, restoreWallpaper } from "./wallpaper.tsx";
 import { serve } from "../system.ts";
 import { toast } from "./toasts.tsx";
+import { CARD_HEADER_H, CARD_ROW_H } from "../screen.ts";
 import { color } from "../theme.ts";
-import { CARD_H, CARD_W } from "./geometry.ts";
+import { CARD_RULE, CARD_W, PICKER_H, PICKER_ROWS } from "./geometry.ts";
 import { createList, List } from "../deck/list.tsx";
 import type { TouchFrame } from "../touch.ts";
 
@@ -29,9 +30,9 @@ interface Row {
 }
 type Mode = { kind: "themes" } | { kind: "select"; selectionFile: string; doneFile: string };
 
-const HEADER_H = 26;
-const ROW_H = 22;
-const ROWS = Math.floor((CARD_H - HEADER_H - 4) / ROW_H);
+const HEADER_H = CARD_HEADER_H;
+const ROW_H = CARD_ROW_H;
+const ROWS = PICKER_ROWS;
 const PREVIEW_AFTER = 0.25;
 const ERROR = "\u{f015a}";
 
@@ -170,15 +171,15 @@ export const pickerTitle = () => (mode()?.kind === "themes" ? "Theme" : "Image")
 
 export function Picker() {
   return (
-    <View class={C.card} style={{ bgColor: color("darker_background") }}>
+    <View class={C.card} style={{ width: CARD_W, height: PICKER_H, bgColor: color("darker_background") }}>
       <Text class={C.crumbs} style={{ textColor: color("accent") }}>
         {mode()?.kind === "themes" ? "Theme" : "Image"}
       </Text>
       <Text class="absolute right-[12] top-[6] font-mono text-xs leading-[16]" style={{ textColor: color("dark_foreground") }}>
         {`${index() + 1}/${rows().length}`}
       </Text>
-      <View class={C.cardRule} style={{ bgColor: color("muted") }} />
-      <List state={picker} items={rows} top={HEADER_H} rowH={ROW_H} width={CARD_W - 16} selected={index}>
+      <View class={C.cardRule} style={{ ...CARD_RULE, bgColor: color("muted") }} />
+      <List state={picker} items={rows} top={HEADER_H} rowH={ROW_H} pad={(ROW_H - 22) / 2} width={CARD_W - 16} selected={index}>
         {(row, at) => (
           <Text class={C.label} style={{ insetL: 12, textColor: color(at === index() ? "bright_foreground" : "foreground") }}>
             {labelForPath(row().filePath)}

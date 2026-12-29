@@ -174,6 +174,8 @@ export interface IdleSettings {
 
 /** An application the Apps menu can start (daemon/apps.ts). */
 export interface App {
+  /** one of a phone's first apps (the f9900): right after the terminal in the list */
+  first?: boolean;
   id: string;
   name: string;
   /** a shell command (terminal applications) */
@@ -348,6 +350,8 @@ export interface SystemState {
   network: { kind: "wifi" | "ethernet" | "none"; name: string; signal: number | null };
   audio: { volume: number; muted: boolean } | null;
   bluetooth: { powered: boolean } | null;
+  /** a phone's modem (the f9900): signal 0 to 100, registered on a network, the operator */
+  cellular?: { signal: number; connected: boolean; name: string } | null;
   powerProfile: string | null;
   /** mihomo, when it is installed */
   proxy: { running: boolean } | null;

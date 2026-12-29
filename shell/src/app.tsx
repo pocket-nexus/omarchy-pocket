@@ -83,11 +83,12 @@ import { color } from "./theme.ts";
 import { band, trackTouches, type TouchFrame } from "./touch.ts";
 import "./windows.ts";
 import { current, focused, revision, visibleWindows, windowsOn, WORKSPACES } from "./workspaces.ts";
-import { DECK_H, DECK_W, HAS_DECK, STAGE_H, STAGE_W, UCONSOLE } from "./screen.ts";
+import { DECK_H, DECK_W, F9900, HAS_DECK, STAGE_H, STAGE_W, UCONSOLE } from "./screen.ts";
 import { onHardInput, onHardKey } from "./hardkeys.ts";
 import { discardTrackball, sleepPointer, trackballAwake, trackballTick, wheeledWhile } from "./trackball.ts";
 import { closeHelp, panelDark, startPressed, startReleased, superLayer, superTick, toggleHelp, used } from "./super.ts";
-import { Controls } from "./stage/controls.tsx";
+import { Controls, PhoneControls } from "./stage/controls.tsx";
+import { fingerTick } from "./stage/finger.ts";
 import { FieldLine } from "./stage/field.tsx";
 
 const REPEATS = BTN.UP | BTN.DOWN | BTN.LEFT | BTN.RIGHT;
@@ -276,7 +277,8 @@ export default function Shell() {
       held = buttons;
       return discardTrackball();
     }
-    const rolled = trackballTick();
+    // the f9900 has fingers where the uConsole has its ball
+    const rolled = F9900 ? fingerTick() : trackballTick();
     if (down || rolled) input();
     if (buttons & held & REPEATS) heldFor++;
     else heldFor = 0;
@@ -363,10 +365,10 @@ export default function Shell() {
       <QrSheet />
       <Osd />
       <Toasts />
-      <Pointer shown={() => !locked() && (UCONSOLE ? trackballAwake() : layout() === "pad" ? !surfacePackage() : layout() === "keys" && pointerAwake())} />
+      <Pointer shown={() => !locked() && (F9900 ? false : UCONSOLE ? trackballAwake() : layout() === "pad" ? !surfacePackage() : layout() === "keys" && pointerAwake())} />
       <LockStage clock={time} date={date} />
       <Show when={UCONSOLE}>
-        <Controls />
+        {F9900 ? <PhoneControls /> : <Controls />}
         <FieldLine />
       </Show>
       <Screensaver />

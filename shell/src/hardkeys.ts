@@ -29,7 +29,9 @@ import { closeSheet, sheetOpen } from "./stage/keysheet.tsx";
 import { screensaverActive, stopScreensaver } from "./stage/screensaver.tsx";
 import { closeHelp, keyboardMods, panelDark, setModifier, superLayer, used } from "./super.ts";
 import { openTerminal } from "./term/store.ts";
-import { act, focus } from "./workspaces.ts";
+import { act, focus, focused } from "./workspaces.ts";
+import { F9900 } from "./screen.ts";
+import { card } from "./stage/card.tsx";
 
 let typedHook: () => void = () => {};
 /** A key was typed on the keyboard: the pointer steps aside, as a laptop's does. */
@@ -51,6 +53,8 @@ function superKey(key: string, shift: boolean): boolean {
   } else perform(action as Action);
   return true;
 }
+
+const summonRoot = () => perform("menu");
 
 /** One text event from the keyboard. */
 export function hardKey(event: TextEvent) {
@@ -82,6 +86,8 @@ export function hardKey(event: TextEvent) {
     return;
   }
   typedHook();
+  // the f9900's Menu key sends Escape: with nothing on the stage to take it, Omarchy's menu
+  if (F9900 && key === "Escape" && !focused() && !card()) return summonRoot();
   const sink = keySink();
   if (event.kind === "commit") {
     for (const ch of key) sink.text(ch);

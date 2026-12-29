@@ -1,0 +1,15 @@
+[Unit]
+Description=Omarchy Pocket, full screen in the phone's desktop
+PartOf=graphical-session.target
+After=graphical-session.target omarchy-pocketd.service
+Wants=omarchy-pocketd.service
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+ExecStart=%h/.local/share/omarchy-pocket/f9900-omarchy --package %h/.local/share/omarchy-pocket/omarchy-pocket.pkb
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

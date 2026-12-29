@@ -17,7 +17,7 @@ export interface ListState {
   /** keeps row `index` in view */
   reveal(index: number, count: number): void;
   /** drags scroll; a tap on a row calls `pick` with its index */
-  touch(frame: TouchFrame, count: number, pick: (index: number) => void): void;
+  touch(frame: TouchFrame, count: number, pick: (index: number, x: number) => void): void;
   reset(): void;
   rows: number;
   /** wired by <List>: the column's node, moved by drags */
@@ -62,7 +62,7 @@ export function createList(rowH: number, top: number, rows: number, initial = 0)
       for (const t of frame.taps) {
         if (t.moved || t.y < top || t.y >= bottom) continue;
         const index = first() + Math.floor((t.y - top) / rowH);
-        if (index < count) pick(index);
+        if (index < count) pick(index, t.x);
       }
     },
     reset() {
@@ -79,6 +79,8 @@ export function List<T>(props: {
   items: () => readonly T[];
   top: number;
   rowH: number;
+  /** points above each row's content: rows are drawn for a height of 22 */
+  pad?: number;
   /** x and width of the rows and the bar */
   left?: number;
   width?: number;
@@ -112,7 +114,7 @@ export function List<T>(props: {
         />
         <Index each={props.items()}>
           {(item, i) => (
-            <View class="absolute left-0" style={{ insetT: i * props.rowH, width, height: props.rowH }}>
+            <View class="absolute left-0" style={{ insetT: i * props.rowH + (props.pad ?? 0), width, height: props.rowH - (props.pad ?? 0) }}>
               {props.children(item, i)}
             </View>
           )}
