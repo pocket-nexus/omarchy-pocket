@@ -1,8 +1,8 @@
 // omarchy-pocketd on the f9900 phone (OMARCHY_POCKET_PLATFORM=f9900, set by
 // f9900/units/omarchy-pocketd.service): Droidian, under the phone's own
-// desktop (Phosh), whose bar, calls, messages, notifications and lock screen
-// go on underneath. So here the daemon takes no notifications, no volume
-// keys and no sleep; it reads and sets what the phone's own services keep:
+// desktop (Phosh), whose bar, notifications and lock screen go on
+// underneath. So here the daemon takes no notifications, no volume keys and
+// no sleep; it reads and sets what the phone's own services keep:
 //
 //   sound       PulseAudio 14 through pactl, which has no JSON and no
 //               get-default-sink: its English text is read
@@ -11,6 +11,9 @@
 //   apps        the desktop entries Phosh would show, started in a scope of
 //               their own, so they outlive this daemon
 //   pictures    GdkPixbuf (python3-gi), in place of vips
+//
+// Calls and texts are its own (telephony/): Omarchy's Phone and Messages take
+// the place of the phone's.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { App, AudioDevice, AudioPanel, SystemState } from "./protocol.ts";
@@ -131,9 +134,9 @@ export async function cellular(): Promise<SystemState["cellular"]> {
 // ---- the phone's apps ---------------------------------------------------------------
 
 /** What a phone is for comes first; the rest go by name. */
-const FIRST = ["org.gnome.Calls", "sm.puri.Chatty", "firefox", "org.gnome.Contacts", "droidian-camera", "org.gnome.Settings"];
-/** Omarchy Pocket's own window has these, or they are parts of the system and no app */
-const HIDDEN = new Set(["org.gnome.Console", "org.fcitx.Fcitx5", "lomiri-handler-appid", "mobi.phosh.PhoshTour", "dev.omarchy.pocket"]);
+const FIRST = ["firefox", "org.gnome.Contacts", "droidian-camera", "org.gnome.Settings"];
+/** Omarchy Pocket's own window has these (a terminal, Phone and Messages), or they are parts of the system and no app */
+const HIDDEN = new Set(["org.gnome.Calls", "sm.puri.Chatty", "org.gnome.Console", "org.fcitx.Fcitx5", "lomiri-handler-appid", "mobi.phosh.PhoshTour", "dev.omarchy.pocket"]);
 
 export function phoneApps(home: string, dirs = [join(home, ".local/share/applications"), join(home, ".local/share/flatpak/exports/share/applications"), "/var/lib/flatpak/exports/share/applications", "/usr/share/applications"]): App[] {
   const seen = new Map<string, App | null>();

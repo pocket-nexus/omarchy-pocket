@@ -50,7 +50,7 @@ test("a sink's monitor is no microphone", () => {
   expect(parseDevices(SOURCES, "alsa_input.source").map((d) => d.name)).toEqual(["alsa_input.source"]);
 });
 
-test("the phone's apps: calls and messages first, the user's entry over the system's, hidden ones left out", () => {
+test("the phone's apps: the often used first, the user's entry over the system's, hidden ones and Omarchy's own left out", () => {
   const home = mkdtempSync(join(tmpdir(), "f9900-"));
   const [own, system] = [join(home, "own"), join(home, "system")];
   for (const dir of [own, system]) mkdirSync(dir);
@@ -58,6 +58,7 @@ test("the phone's apps: calls and messages first, the user's entry over the syst
   entry(system, "org.gnome.Weather", "Name=Weather");
   entry(system, "org.gnome.Calls", "Name=Calls\nName[zh_CN]=通话");
   entry(system, "sm.puri.Chatty", "Name=Chats");
+  entry(own, "sm.puri.Chatty", "Name=Messages");
   entry(system, "org.gnome.Settings", "Name=Settings\nOnlyShowIn=GNOME;Unity;");
   entry(system, "lomiri", "Name=Handler\nOnlyShowIn=Unity;");
   entry(system, "hidden", "Name=Hidden\nNoDisplay=true");
@@ -65,10 +66,10 @@ test("the phone's apps: calls and messages first, the user's entry over the syst
   entry(own, "calc", "Name=Calculator");
   entry(system, "vim", "Name=Vim\nExec=vim %F\nTerminal=true".replace("Exec=true\n", ""));
   const apps = phoneApps(home, [own, system, join(home, "missing")]);
-  expect(apps.map((a) => a.name)).toEqual(["Calls", "Chats", "Settings", "Calculator", "Vim", "Weather"]);
-  expect(apps.map((a) => a.first)).toEqual([true, true, true, false, false, false]);
-  expect(apps[0]!.command).toBe(`omarchy-pocket-launch '${join(system, "org.gnome.Calls.desktop")}'`);
-  expect(apps[4]!.command).toStartWith("omarchy-pocket-term --title='Vim' -e ");
+  expect(apps.map((a) => a.name)).toEqual(["Settings", "Calculator", "Vim", "Weather"]);
+  expect(apps.map((a) => a.first)).toEqual([true, false, false, false]);
+  expect(apps[0]!.command).toBe(`omarchy-pocket-launch '${join(system, "org.gnome.Settings.desktop")}'`);
+  expect(apps[2]!.command).toStartWith("omarchy-pocket-term --title='Vim' -e ");
 });
 
 test("folders go by the phone's language", () => {

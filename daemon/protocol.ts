@@ -114,7 +114,46 @@ export type Request =
   /** Evaluates a pinyin key transcript (PocketJS IME key codes). */
   | { id: number; method: "ime"; keys: number[] }
   /** The Omarchy user's password, for the lock screen. */
-  | { id: number; method: "checkPassword"; password: string };
+  | { id: number; method: "checkPassword"; password: string }
+  // Phone and Messages on a phone (daemon/telephony), which has them alone
+  /** PhoneState now; the daemon also pushes it as `phone` events. */
+  | { id: number; method: "phone" }
+  /** What the user has before them: a conversation (0 for none), the call
+   *  list. What comes there needs no notification and counts as seen. */
+  | { id: number; method: "phoneWatch"; thread: number; records: boolean }
+  /** Thread[], the latest first; `query`: those with it in a name, a number or a text */
+  | { id: number; method: "threads"; query?: string }
+  /** A page of a conversation: the last messages, or those before message `before` */
+  | { id: number; method: "thread"; thread: number; before?: number }
+  /** The conversation with a number: its Thread, a new one if there is none */
+  | { id: number; method: "threadFor"; number: string }
+  | { id: number; method: "threadSet"; thread: number; kept?: Thread["kept"]; unread?: boolean; draft?: string }
+  | { id: number; method: "threadDelete"; thread: number }
+  /** Sends a text; replies with its Message once it is on its way, not once it is sent.
+   *  `asked`: when, ms since 1970. What the shell asks while the daemon is away waits
+   *  for it (host/src/bridge.rs), and nobody expects a text or a call minutes later: an
+   *  old one is refused */
+  | { id: number; method: "smsSend"; thread: number; text: string; asked: number }
+  | { id: number; method: "smsRetry"; message: number }
+  | { id: number; method: "smsDelete"; message: number }
+  | { id: number; method: "callRecords" }
+  | { id: number; method: "callDelete"; records: number[] }
+  /** Calls a number, or asks the network (*100#): Dialled */
+  | { id: number; method: "callDial"; number: string; asked: number }
+  | { id: number; method: "callAct"; call: string; act: "accept" | "hangup" | "swap" | "silence" }
+  | { id: number; method: "callDtmf"; call: string; tones: string }
+  | { id: number; method: "callAudio"; muted?: boolean; speaker?: boolean }
+  /** An answer in a conversation with the network, or its end without one */
+  | { id: number; method: "ussd"; code: string | null }
+  | { id: number; method: "contacts" }
+  /** Without `contact`, a new one */
+  | { id: number; method: "contactSave"; contact?: string; name: string; numbers: Contact["numbers"] }
+  | { id: number; method: "contactDelete"; contact: string }
+  /** The phone's input method (fcitx5) for a text field: whether it took the
+   *  key. Its text comes as an `input` event before that answer, its window as one when it likes. */
+  | { id: number; method: "fcitx"; act: "key"; key: string; shift?: boolean }
+  | { id: number; method: "fcitx"; act: "toggle" | "leave" }
+  | { id: number; method: "fcitx"; act: "pick" | "page"; n: number };
 
 /** A request without its id, as the shell's bridge.request() takes it. */
 /** An app's HTTP request and its cancellation, from the host program
@@ -368,6 +407,128 @@ export interface SystemState {
   idle: IdleSettings;
 }
 
+// ---- Phone and Messages (daemon/telephony) ------------------------------------
+
+/** What the phone's line can do. */
+export interface PhoneLine {
+  /** no-service: nothing drives the modem; no-modem: there is none, or it is
+   *  broken; locked: the SIM waits for its PIN; off: flight mode */
+  status: "no-service" | "no-modem" | "no-sim" | "locked" | "off" | "searching" | "ready";
+  /** 0 to 100 */
+  signal: number;
+  operator: string;
+  /** the phone's own number, when the SIM knows it */
+  number: string;
+}
+
+export interface Call {
+  id: string;
+  number: string;
+  /** the contact's name, "" for none */
+  name: string;
+  incoming: boolean;
+  /** dialing: the network has not rung there yet; waiting: a second call that
+   *  knocks; ended: over, shown a moment longer */
+  state: "dialing" | "ringing" | "incoming" | "waiting" | "active" | "held" | "ended";
+  /** when it was answered (ms since 1970), 0 before */
+  since: number;
+  /** when it ended, 0 before */
+  until: number;
+}
+
+export interface PhoneState {
+  line: PhoneLine;
+  calls: Call[];
+  /** null where the phone cannot */
+  muted: boolean | null;
+  speaker: boolean | null;
+  /** conversations with unread texts, and calls missed since the list was looked at */
+  unread: number;
+  missed: number;
+  /** numbers that can be called without a SIM */
+  emergency: string[];
+  /** ISO country of the SIM, for how numbers are written */
+  country: string;
+  /** why there are no messages or no call list; "" when there are */
+  problem: { messages: string; calls: string };
+}
+
+export type MessageState = "received" | "sending" | "sent" | "delivered" | "failed";
+
+export interface Message {
+  id: number;
+  thread: number;
+  out: boolean;
+  text: string;
+  /** seconds since 1970 */
+  time: number;
+  state: MessageState;
+  /** files that came with it, which Messages cannot show */
+  attachments: number;
+  /** why it was not sent */
+  error?: string;
+  /** who wrote it, in a group */
+  sender?: string;
+}
+
+export interface Thread {
+  id: number;
+  numbers: string[];
+  /** the contact's name, "" for none */
+  name: string;
+  last: Message | null;
+  time: number;
+  draft: string;
+  unread: number;
+  kept: "shown" | "archived" | "blocked";
+  group: boolean;
+}
+
+export interface ThreadPage {
+  thread: Thread;
+  /** oldest first */
+  messages: Message[];
+  /** there are older ones */
+  more: boolean;
+}
+
+export interface CallRecord {
+  id: number;
+  number: string;
+  kind: "out" | "in" | "missed";
+  time: number;
+  /** of conversation */
+  seconds: number;
+  answered: boolean;
+}
+
+export interface Contact {
+  id: string;
+  name: string;
+  /** kind: mobile, home, work, ... or "" */
+  numbers: { number: string; kind: string }[];
+}
+
+/** callDial's answer: the call that began, or what the network said. */
+export type Dialled = { call: string } | { ussd: Ussd };
+export interface Ussd {
+  text: string;
+  /** the network waits for an answer */
+  open: boolean;
+}
+
+/** The input method's window over a text field. */
+export interface InputPanel {
+  preedit: string;
+  candidates: string[];
+  /** the candidate Space takes; -1 for none */
+  selected: number;
+  prev: boolean;
+  next: boolean;
+  /** the input method's name, "" for the plain keyboard */
+  method: string;
+}
+
 export type Event =
   /** Voice input's state; `level` is the microphone's peak, 0 to 1, while listening. */
   | { event: "voice"; state: "listening" | "decoding" | "idle"; level: number }
@@ -403,6 +564,15 @@ export type Event =
   /** Omarchy's on-screen display, as `omarchy-shell osd show <json>` takes it (a volume key's step) */
   | { event: "osd"; osd: OsdPayload }
   /** reason: 1 expired, 2 dismissed, 3 closed by the program */
-  | { event: "notifyClosed"; notice: number; reason: number };
+  | { event: "notifyClosed"; notice: number; reason: number }
+  /** Phone's and Messages' state changed; each list is asked for again. */
+  | { event: "phone"; phone: PhoneState }
+  | { event: "threads"; thread: number }
+  | { event: "callRecords" }
+  | { event: "contacts" }
+  /** The phone's input method has text for the field, or its window changed. */
+  | { event: "input"; commit?: string; panel?: InputPanel }
+  /** Something asks for Phone or Messages: a notification, a tel: or sms: link. */
+  | { event: "phoneOpen"; app: "phone" | "messages"; thread?: number; number?: string; text?: string; records?: boolean };
 
 export type DaemonMessage = Reply | Event;

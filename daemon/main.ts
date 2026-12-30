@@ -38,6 +38,7 @@ import { volumeStepper, watchVolumeKeys } from "./volume-keys.ts";
 import { ANDROID, androidState, watchAndroid } from "./android.ts";
 import { UCONSOLE, watchUconsoleKeys } from "./uconsole.ts";
 import * as phone from "./f9900.ts";
+import { Telephony } from "./telephony/index.ts";
 
 // systemd stops this unit with SIGTERM to its main process only
 // (KillMode=process): exit through process.exit so the programs services
@@ -515,7 +516,9 @@ async function handle(socket: Socket<Peer>, request: Request) {
         result = await checkPassword(request.password);
         break;
       default:
-        throw new Error(`unknown method ${(request as { method: string }).method}`);
+        // Phone's and Messages' (daemon/telephony)
+        result = await telephony?.handle(request);
+        if (result === undefined) throw new Error(`unknown method ${(request as { method: string }).method}`);
     }
     send(socket, { id: request.id, ok: true, result });
   } catch (error) {
@@ -569,6 +572,20 @@ if (phone.F9900) {
 } else if (!ANDROID) watchSleep(() => broadcast({ event: "sleep" })).catch((error) => log("logind:", error instanceof Error ? error.message : error));
 else watchAndroid(() => void refresh(), log);
 
+// ---- calls and texts (telephony/) -------------------------------------------
+
+const telephony = phone.F9900
+  ? new Telephony({
+      home: HOME,
+      broadcast,
+      shell: () => peers.size > 0,
+      lit: () => !phone.dark(),
+      show: () => void Bun.spawn(["omarchy-pocket-session", "show"], { stdio: ["ignore", "ignore", "ignore"] }).exited.catch(() => {}),
+      log,
+    })
+  : null;
+telephony?.start().catch((error) => log("telephony:", error instanceof Error ? error.message : error));
+
 // ---- the uConsole's brightness, mute and power keys (uconsole.ts) -----------
 
 if (UCONSOLE) {
@@ -616,6 +633,7 @@ listen(bridgePath, {
     log("shell connected");
     send(socket, { event: "hello" });
     if (state) send(socket, { event: "state", state });
+    telephony?.shellReady((event) => send(socket, event));
   },
   data(socket, chunk) {
     const data = socket.data;
@@ -645,6 +663,7 @@ listen(bridgePath, {
   drain: write,
   close(socket) {
     peers.delete(socket);
+    if (!peers.size) telephony?.shellGone();
     log("shell disconnected");
   },
   error(_, error) {
