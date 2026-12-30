@@ -3,17 +3,16 @@ import { defineHostConfig } from "../vendor/pocketjs/framework/src/host-config.t
 import { HOST_CAPABILITIES } from "../host/pocket.host.config.ts";
 import contract from "./pocket.host.json" with { type: "json" };
 
-/** The ClockworkPi uConsole (Raspberry Pi CM4): the RG DS Plus's host program
- * (host/, built with Mesa's EGL, GLES and GBM in place of libmali) on its one
- * 5" DSI panel, a 720x1280 portrait panel the program turns a quarter to
- * stand 1280x720, and the keyboard's three USB functions: the keys as text
- * events, the gamepad's buttons, and the trackball and its two mouse buttons,
- * which the shell reads for its pointer (host/src/uconsole.rs). */
+/** The f9900 phone: the host program (host/, feature `wayland`) as one
+ *  full-screen window of the phone's own Wayland desktop, on its 720x540
+ *  touch panel, with the phone's keyboard as text events and the Phone key as
+ *  START (host/src/f9900.rs, host/src/window.rs). The auxiliary surface hosts
+ *  the applets' touch surfaces; no panel shows it. */
 const selected = parsePocketProfile(contract);
 const absent = selected.capabilities.filter((capability) => !HOST_CAPABILITIES.includes(capability));
 if (absent.length) throw new Error(`${selected.id}: host contract promises capabilities absent from the host program: ${absent.join(", ")}`);
 
-// tools/uconsole.ts builds the program and the shell; `pocket compile` reads the host contract from here.
+// tools/f9900.ts builds the program and the shell; `pocket compile` reads the host contract from here.
 export default defineHostConfig({
   host: "./pocket.host.json",
 });

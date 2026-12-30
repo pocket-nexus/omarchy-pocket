@@ -6,7 +6,7 @@ import "./f9900/pocket.host.config.ts";
 import "./android/handhelds/ayn-thor/pocket.host.config.ts";
 import "./android/handhelds/retroid-pocket-duo-lite/pocket.host.config.ts";
 
-// Unified host config for Omarchy Pocket's shell across all four device profiles.
+// Unified host config for Omarchy Pocket's shell across all five device profiles.
 // Compile with: pocket compile --config pocket.host.config.ts --target <id> --output <file.pkb>
 export default defineHostConfig({
   hosts: [

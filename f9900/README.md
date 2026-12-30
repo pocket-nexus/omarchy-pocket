@@ -75,6 +75,19 @@ The modem's own service has no way to send or fetch pictures (MMS), to confirm t
 
 ## Build and install
 
+**The phone** needs Droidian with Phosh 0.49 and phoc 0.47 (the lock screen's layout and the library follow these versions; anything newer is untested), SSH with a key for the user the phone logs in as, and what Droidian's desktop has: a systemd user session, NetworkManager, ModemManager, PulseAudio, callaudiod, feedbackd, evolution-data-server and python3-gi. fcitx5, for Chinese in Phone and Messages, is optional.
+
+**The computer** needs Bun (1.4.5 was used), Rust, zig, [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild), ImageMagick and xz. `vendor/pocket-hub` and `vendor/pocket-lody` are not needed:
+
+```sh
+git submodule update --init vendor/pocketjs vendor/applets vendor/pocket-term
+git -C vendor/applets submodule update --init vendor/pocket-shell
+bun install --cwd vendor/pocketjs --frozen-lockfile
+bun install --cwd daemon --frozen-lockfile
+```
+
+Then:
+
 ```sh
 bun tools/omarchy-assets.ts            # Omarchy's menu and themes
 bun tools/f9900.ts libs <ssh-host>     # the phone's EGL and GLES, for the linker
@@ -84,7 +97,7 @@ bun tools/f9900.ts install <ssh-host>
 bun tools/f9900.ts remove <ssh-host>   # takes everything off again
 ```
 
-The build needs zig and cargo-zigbuild, ImageMagick and xz. `install` copies only the files that changed.
+`install` copies only the files that changed.
 
 The native renderer and QuickJS share a read-only mapping of the installed
 `~/.local/share/omarchy-pocket/omarchy-pocket.pkb`. PocketJS still checks the
@@ -129,7 +142,11 @@ A Phosh that cannot start is a phone without a lock. So the starter goes back to
 - **Bar over apps**: `host/src/window/bar.rs`. An app covers Omarchy's window, so the host shows the top of its picture once more, in a layer above the apps. That bar is always there, under Omarchy's window while it is in front, and gets its picture before an app comes forward; so does Omarchy's window before it does. A switch shows no frame in between.
 - **Apps on workspaces**: `host/src/window/apps.rs` follows the phone's windows, and `shell/src/phone-apps.ts` gives each app its workspace. The apps and terminals still open after a restart of Omarchy come back to theirs (`places.json` in the runtime directory).
 - **Open apps**: `host/src/toplevels.rs` lists, focuses and closes the phone's windows (`f9900-omarchy --windows`).
-- **Screenshot**: a picture of the whole screen, an app included, through `f9900-screencopy` of this phone; without that tool, of Omarchy alone.
-- **Commands**: `f9900/bin` and `daemon/f9900-cli.ts` stand in for Omarchy's scripts.
+- **Screenshot**: a picture of the whole screen, an app included, through `f9900-screencopy` where the phone has it (a tool of its own, not in this repository, that writes the screen as a PPM); without it, of Omarchy alone.
+- **Commands**: `f9900/bin` and `daemon/f9900-cli.ts` stand in for Omarchy's scripts. Agent in the menu starts the first of pi, claude, codex and opencode that is installed, or the one `OMARCHY_AGENT` names.
 - **Applets**: Weather, Hacker News, Maps and GitHub. X, Spotify and the Store need service code that is not public; YouTube and Podcasts need ffmpeg.
 - **Not here**: the pinyin input method in terminals (the phone has no Rime data; Phone and Messages use the phone's own fcitx5) and voice input.
+
+## Licences
+
+`f9900/phosh/lockscreen.ui` is changed from the file of the same name in [Phosh 0.49.0](https://gitlab.gnome.org/World/Phosh/phosh) and stays under Phosh's licence, GPL-3.0-or-later; Phosh reads it as its own at run time. The build fetches the other parts that are not this repository's: Omarchy's packages and JetBrainsMono Nerd Font (`tools/omarchy-assets.ts`, by checksum), the fonts' own licences (`LICENSE-fonts.txt`, installed beside them) and Bun (checked against its release's sums).

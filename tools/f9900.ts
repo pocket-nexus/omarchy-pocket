@@ -188,7 +188,7 @@ function stage(home: string): string {
     copyFileSync(from, to);
     chmodSync(to, mode);
   };
-  // names the phone's memory watchdog leaves alone begin with f9900-
+  // f9900-: a memory watchdog on the phone this was made on spares programs by that name
   put(PROGRAM, join(app, "f9900-omarchy"), 0o755);
   put(BUN, join(app, "f9900-pocketd"), 0o755);
   for (const file of ["omarchy-pocket.pkb", "shell.font", "apps.font", "LICENSE-fonts.txt"]) put(join(OUT, file), join(app, file));

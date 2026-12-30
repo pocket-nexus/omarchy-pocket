@@ -8,6 +8,7 @@
 //                stage 640 x 360, deck 426 x 320, density 3 (1920 x 1080 over 1278 x 960)
 //   uConsole     stage 640 x 360, density 2 (one 1280 x 720 panel); its auxiliary
 //                surface is the applets' touch surfaces' host, which no panel shows
+//   f9900        stage 360 x 270, density 2 (one 720 x 540 touch panel); the same
 //
 // Every layout derives from these; the RG DS Plus's sizes are the fallback
 // (unit tests run with no host).
@@ -22,8 +23,8 @@ export const STAGE_H = published.ui?.__viewport?.h ?? 384;
 export const DECK_W = published.ui?.__auxiliarySurface?.w ?? 512;
 export const DECK_H = published.ui?.__auxiliarySurface?.h ?? 384;
 export const DENSITY = published.omarchyBridge?.density ?? 2;
-/** The host profile's id: "rg-ds-plus", "ayn-thor", "retroid-pocket-duo-lite"
- *  or "clockwork-uconsole". */
+/** The host profile's id: "rg-ds-plus", "ayn-thor", "retroid-pocket-duo-lite",
+ *  "clockwork-uconsole" or "f9900". */
 export const DEVICE = published.ui?.__host ?? "rg-ds-plus";
 /** The f9900 phone: one 2.86" panel of 360 x 270 points that takes touch
  *  (stage/finger.ts), and a BlackBerry's keyboard under it. Its Phone key is

@@ -3,7 +3,11 @@
      panel: lock, clock, date and one square password box. omarchy-phosh gives it
      to Phosh in the place of the phone's own. Every id and handler here is one
      Phosh's lockscreen.c binds, so none may go; the password check, calls and
-     notifications are Phosh's. Its colours are in daemon/phosh-style.ts. -->
+     notifications are Phosh's. Its colours are in daemon/phosh-style.ts.
+
+     Changed from src/ui/lockscreen.ui of Phosh 0.49.0
+     (https://gitlab.gnome.org/World/Phosh/phosh), whose licence this file
+     keeps: SPDX-License-Identifier: GPL-3.0-or-later -->
 <interface>
   <requires lib="gtk+" version="3.24"/>
   <requires lib="libhandy" version="1.8"/>
