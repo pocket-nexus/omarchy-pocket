@@ -13,15 +13,12 @@ import "./applets/pictures.tsx";
 import { request } from "./bridge.ts";
 import { closePackage, openPackage } from "./packages.ts";
 import "./phone/apps.ts";
-import { F9900 } from "./screen.ts";
 import { serve } from "./system.ts";
 import { closeTerminal, openTerminal } from "./term/store.ts";
 import { closeWindow, current, find, focus, focused, setSlowMotion, WORKSPACES, windowsOn, type Win } from "./workspaces.ts";
 
 export function openWindow(name: string): boolean {
   if (name === "terminal") openTerminal();
-  // the f9900 has no omarchy-agent; pi is the coding agent it carries
-  else if (name === "agent" && F9900) openTerminal(["pi"], "Agent");
   else if (name === "agent") openTerminal(["omarchy-agent", "--inline", "--pick"], "Agent");
   else if (appletById(name)) openApplet(name);
   else if (name) openPackageNamed(name);
