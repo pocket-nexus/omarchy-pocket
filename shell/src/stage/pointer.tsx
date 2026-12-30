@@ -24,7 +24,8 @@ import { act, current, focus, focusWindow, focused, layout, placements, windowAt
 import { toggleMenu } from "./menu.tsx";
 import { cardTop, card, cardTouch, closeCard, onCard } from "./card.tsx";
 import { CARD_X } from "./geometry.ts";
-import { barIndicators, barShown, LOGO_W, SLOT, STATUS_X, WS_W, WS_X } from "./bar.tsx";
+import { barIndicators, barShown, CALL_W, LOGO_W, SLOT, STATUS_X, WS_W, WS_X } from "./bar.tsx";
+import { callUnder, showCall } from "../phone/ongoing.ts";
 import { perform } from "../actions.ts";
 import { showPanel } from "./panels.tsx";
 import { HEADER_H } from "./windows.tsx";
@@ -88,6 +89,7 @@ const workspaceAt = (px: number) => {
 function barClick(px: number) {
   // Omarchy's logo opens its menu, as the function row's does
   if (px < LOGO_W) return toggleMenu();
+  if (callUnder() && Math.abs(px - STAGE_W / 2) < CALL_W / 2) return showCall();
   const n = workspaceAt(px);
   // the number of the workspace shown: the next of the phone's apps on it
   if (n !== null) return n === current() ? nextPhoneApp() : focus(n);

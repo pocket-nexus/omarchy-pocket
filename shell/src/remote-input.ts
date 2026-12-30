@@ -82,6 +82,7 @@ serve("pocket.input", {
   hardkey: (name) => {
     for (const mod of ["Meta", "Shift", "Control", "Alt"]) if (name?.startsWith(`${mod}+`)) hardKey({ kind: "key", key: mod, pressed: true, repeat: false });
     hardKey({ kind: "key", key: name ?? "", pressed: true, repeat: false });
+    if (["Meta", "Shift", "Control", "Alt"].includes(name ?? "")) hardKey({ kind: "key", key: name!, pressed: false, repeat: false });
     for (const mod of ["Meta", "Shift", "Control", "Alt"]) if (name?.startsWith(`${mod}+`)) hardKey({ kind: "key", key: mod, pressed: false, repeat: false });
     return "ok";
   },

@@ -8,7 +8,8 @@
 //   a drag     on a card its list scrolls, and up or down on a terminal its
 //              rows; a flick goes on after the lift (fling.ts) until it runs
 //              out or a finger lands; on an applet it is the applet's
-//              touch; down from the bar it opens the panel of the indicator
+//              touch, and Phone, Messages and the call screen take their
+//              fingers themselves; down from the bar it opens the panel of the indicator
 //              there, or the menu;
 //              anywhere else a sideways swipe goes to the workspace beside,
 //              as its number on the bar does
@@ -16,6 +17,7 @@
 // No pointer is drawn: the finger is one.
 import { touches } from "@pocketjs/framework/input";
 import { perform } from "../actions.ts";
+import { appletOf, focusedApplet } from "../applets/applet.ts";
 import { catchFling, fling, flingTick, flying, Speed } from "../fling.ts";
 import { fieldSink } from "../keys.ts";
 import { phoneAppFront, raises, raiseShell } from "../phone-windows.ts";
@@ -23,7 +25,9 @@ import { BAR_H, CARD_HEADER_H } from "../screen.ts";
 import { scrollTerminal } from "../term/store.ts";
 import { trackTouches, type Contact, type TouchFrame } from "../touch.ts";
 import { BORDER, GAP_OUT } from "../wm.ts";
-import { current, focused, placements, windowById } from "../workspaces.ts";
+import { current, focused, focusWindow, placements, windowById } from "../workspaces.ts";
+import { callShown, hideCall, knocking } from "../phone/ongoing.ts";
+import { callTouch, onCall } from "./call.tsx";
 import { CELL_H, CELL_W } from "../term/grid.tsx";
 import { card, cardTop, cardTouch, closeCard, onCard } from "./card.tsx";
 import { CARD_X } from "./geometry.ts";
@@ -33,7 +37,7 @@ import { toggleMenu } from "./menu.tsx";
 import { barPull, click, hold, movePointer, pointer, putPointer, targetAt } from "./pointer.tsx";
 import { closeQr, qrOpen } from "./qrsheet.tsx";
 import { screensaverActive, stopScreensaver } from "./screensaver.tsx";
-import { toastTap } from "./toasts.tsx";
+import { onToast, toastTap } from "./toasts.tsx";
 import { HEADER_H } from "./windows.tsx";
 
 /** points a finger travels sideways for a swipe, and how much more than up or down */
@@ -98,9 +102,20 @@ function fingers(): TouchFrame | null {
     swallow = true;
     return frame;
   }
+  if (callShown() && callFingers(frame)) return frame;
   if (card()) cardFingers(frame);
   else stageFingers(frame);
   return frame;
+}
+
+/** The call screen has every finger but those on the bar, which put it away. */
+function callFingers(frame: TouchFrame): boolean {
+  const own = (list: Contact[]) => list.filter((c) => onCall(c.start.y) && !onToast(c.start.x, c.start.y));
+  callTouch({ raw: frame.raw, down: own(frame.down), presses: own(frame.presses), taps: own(frame.taps) });
+  for (const t of frame.taps) if (!t.moved && toastTap(t.start.x, t.start.y)) return true;
+  if (knocking() || !frame.taps.some((t) => !onCall(t.start.y))) return true;
+  hideCall();
+  return false;
 }
 
 /** Whether a point is off what a flick moves: the bar, or beside the card's list. */
@@ -138,11 +153,40 @@ function stageFingers(frame: TouchFrame) {
       onApplet = null;
     }
   }
+  const spent = paneFingers(frame);
+  frame.taps = frame.taps.filter((t) => !spent.includes(t.id));
   scrollFingers(frame);
   for (const t of frame.taps) {
     if (t.moved) swipe(t);
     else tap(t.x, t.y);
   }
+}
+
+/** the window that has the fingers which began on it, until they all lift */
+let onPane: number | null = null;
+
+/** Hands an applet that takes touch the fingers on its window, and says which it keeps:
+ *  taps on it, and what it scrolls or holds. A swipe sideways goes on to the workspaces. */
+function paneFingers(frame: TouchFrame): number[] {
+  const on = (c: Contact) => {
+    if (onToast(c.start.x, c.start.y) || (barShown() && c.start.y < BAR_H + GAP_OUT)) return null;
+    const at = targetAt(c.start.x, c.start.y);
+    return typeof at === "object" && at.kind === "window" && appletOf(windowById(at.id))?.touch ? at.id : null;
+  };
+  if (onPane === null) {
+    for (const c of [...frame.down, ...frame.taps]) onPane ??= on(c);
+    if (onPane === null) return [];
+  }
+  const id = onPane;
+  if (!frame.raw) onPane = null;
+  const rect = placements().find((p) => p.id === id)?.rect;
+  const applet = appletOf(windowById(id));
+  if (!rect || !applet?.touch) return [];
+  const [dx, dy] = [rect.x + BORDER, rect.y + BORDER + HEADER_H];
+  const own = (list: Contact[]) => list.filter((c) => on(c) === id).map((c) => ({ ...c, x: c.x - dx, y: c.y - dy, start: { x: c.start.x - dx, y: c.start.y - dy } }));
+  const mine = { raw: frame.raw, down: own(frame.down), presses: own(frame.presses), taps: own(frame.taps) };
+  if (mine.taps.some((t) => !t.moved) && focusedApplet() !== applet) focusWindow(id);
+  return [...applet.touch(mine), ...mine.taps.filter((t) => !t.moved).map((t) => t.id)];
 }
 
 /** A finger that goes up or down on a terminal scrolls it. */

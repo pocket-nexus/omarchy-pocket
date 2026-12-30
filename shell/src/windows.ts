@@ -12,6 +12,7 @@ import "./applets/notes.tsx";
 import "./applets/pictures.tsx";
 import { request } from "./bridge.ts";
 import { closePackage, openPackage } from "./packages.ts";
+import "./phone/apps.ts";
 import { F9900 } from "./screen.ts";
 import { serve } from "./system.ts";
 import { openTerminal } from "./term/store.ts";

@@ -271,16 +271,17 @@ const appRows = (): Promise<MenuItem[]> => {
   ];
   return request<App[]>({ method: "apps" }).then(
     (apps) => arranged(windows, apps, apps.map((a) => ({ ...row(`apps.${a.id}`, iconOf(a), a.name, a.command), applet: a.applet, aux: a.aux, appletSurface: a.appletSurface, pad: a.pad === true, hover: a.hover === true }))),
-    () => windows,
+    () => arranged(windows, [], []),
   );
 };
 
 /** The shell's windows, then the rest; on the f9900 what a phone is for
  *  (calls, messages, the browser) comes right after the terminal. */
 function arranged(windows: MenuItem[], apps: App[], rows: MenuItem[]): MenuItem[] {
+  if (!F9900) return [...windows, ...rows];
+  const phone = (w: MenuItem) => w.open === "phone" || w.open === "messages";
   const first = rows.filter((_, i) => apps[i]!.first);
-  if (!first.length) return [...windows, ...rows];
-  return [...windows.slice(0, 1), ...first, ...windows.slice(1), ...rows.filter((_, i) => !apps[i]!.first)];
+  return [...windows.slice(0, 1), ...windows.filter(phone), ...first, ...windows.slice(1).filter((w) => !phone(w)), ...rows.filter((_, i) => !apps[i]!.first)];
 }
 
 /** The search's apps, read again each time the menu opens or the deck's pins show: one may have been installed. */

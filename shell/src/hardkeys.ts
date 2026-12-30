@@ -27,6 +27,7 @@ import { frontKey, Held, isFront, type Place } from "./frontkeys.ts";
 import { fieldSink } from "./keys.ts";
 import { appletTyping, pressApplet, pressBack } from "./packages.ts";
 import { appletOf } from "./applets/applet.ts";
+import { callShown, endKey, hideCall } from "./phone/ongoing.ts";
 import { locked } from "./stage/lock.tsx";
 import { showMenu, showOpenApps } from "./stage/menu.tsx";
 import { closeQr, qrOpen } from "./stage/qrsheet.tsx";
@@ -95,13 +96,15 @@ const summonRoot = () => perform("menu");
 
 /** What has the keys, for the f9900's front row. */
 function place(): Place {
+  if (callShown()) return "page";
   if (fieldSink()) return "field";
   if (card()) return "card";
   const w = focused();
   if (!w) return "nothing";
   if (w.kind === "terminal") return "text";
   if (w.kind === "app") return appletTyping(w.app) ? "field" : "app";
-  return appletOf(w)?.keys?.() ? "text" : "applet";
+  const applet = appletOf(w);
+  return applet?.place ?? (applet?.keys?.() ? "text" : "applet");
 }
 
 const middle = new Held(after);
@@ -120,11 +123,27 @@ function press(key: string) {
 
 /** The middle key, Back or the red key of the f9900, by themselves. */
 function front(key: string, repeat: boolean) {
+  // the red key ends a call, whatever is on the screen
+  if (key === "End" && !repeat && endKey()) return;
   if (sheetOpen()) return closeSheet();
   // held, Back and the red key go on in text alone; the middle key is held once
   if (repeat) return key !== "Tab" && place() === "text" ? press(key) : undefined;
-  if (key !== "Tab" || card() || fieldSink()) return press(key);
-  middle.down(() => press(key), showOpenApps);
+  if (key !== "Tab" || ((card() || fieldSink()) && !callShown())) return press(key);
+  middle.down(() => press(key), () => (hideCall(), showOpenApps()));
+}
+
+/** Seconds a tap of sym may last. */
+const SYM = 0.4;
+/** when sym went down with no other key since, 0 for no tap */
+let sym = 0;
+/** sym is the keyboard's Shift, held for the signs on its keys. Tapped by itself it is
+ *  the field's: the phone's input method on or off (phone/input.ts). */
+function symKey(down: boolean) {
+  if (down) sym = Date.now();
+  else {
+    if (sym && Date.now() - sym < SYM * 1000 && !locked() && !panelDark()) keySink().sym?.();
+    sym = 0;
+  }
 }
 
 /** One text event from the keyboard. */
@@ -133,8 +152,10 @@ export function hardKey(event: TextEvent) {
   if (F9900 && (event.kind === "commit" || (event.kind === "key" && (event.pressed ? !event.repeat : /(^|\+)Tab$/.test(event.key))))) settleMiddle();
   if (event.kind === "key" && ["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
     setModifier(event.key, event.pressed);
+    if (F9900 && event.key === "Shift" && !(event.pressed && event.repeat)) symKey(event.pressed);
     return;
   }
+  sym = 0;
   if (event.kind === "key" && !event.pressed) return;
   if (event.kind !== "key" && event.kind !== "commit") return;
   // the key that lights a dark panel only lights it
@@ -159,7 +180,7 @@ export function hardKey(event: TextEvent) {
   }
   typedHook();
   // the f9900's Menu key sends Escape: with nothing on the stage to take it, Omarchy's menu
-  if (F9900 && key === "Escape" && !focused() && !card()) return summonRoot();
+  if (F9900 && key === "Escape" && !focused() && !card() && !callShown()) return summonRoot();
   if (F9900 && event.kind === "key" && isFront(key) && !mods.ctrl && !mods.alt && !shift) return front(key, event.repeat);
   const sink = keySink();
   if (event.kind === "commit") {

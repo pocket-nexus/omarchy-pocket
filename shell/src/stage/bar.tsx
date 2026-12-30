@@ -17,6 +17,10 @@ import { formatClock } from "../clock-format.ts";
 import { heldLayer as layer } from "../held.ts";
 import { audioGlyph, batteryGlyph, cellularGlyph, bluetoothGlyph, networkGlyph } from "../indicators.ts";
 import { phoneAppOn } from "../phone-windows.ts";
+import { ICON } from "../phone/icons.ts";
+import { onto } from "../phone/kit.tsx";
+import { talked } from "../phone/line.ts";
+import { callUnder, mainCall } from "../phone/ongoing.ts";
 import { state } from "../system.ts";
 import type { SystemState } from "../../../daemon/protocol.ts";
 import type { PanelName } from "./panels.tsx";
@@ -56,6 +60,13 @@ export function barIndicators(s: SystemState | null): { name: PanelName; glyph: 
   ].filter((i) => i.glyph);
 }
 
+/** A call that goes on under what is shown, in the clock's place: its time, or that it rings. */
+const callText = () => {
+  const call = mainCall();
+  return call?.state === "active" ? talked(call) : call?.state === "held" ? "On hold" : call?.incoming ? "Ringing" : "Calling";
+};
+export const CALL_W = 64;
+
 /** The bar is drawn: Omarchy's bar-off toggle hides it, and a fullscreen
  *  window (SUPER + F, not maximize) covers it, as on Omarchy's Hyprland. */
 export const barShown = () => !state()?.bar?.hidden && fullscreen()?.mode !== "full";
@@ -88,8 +99,13 @@ export function Bar(props: { now: () => Date; focused: () => string | null }) {
           )}
         </For>
         <Text class={F9900 ? "absolute left-0 text-center font-mono text-sm leading-[16]" : C.barCenter} style={{ width: STAGE_W, insetT: TEXT_T, textColor: color(F9900 && layer() !== "plain" ? "accent" : "foreground") }}>
-          {F9900 && layer() !== "plain" ? LAYER_TITLE[layer()] : clock()}
+          {F9900 && layer() !== "plain" ? LAYER_TITLE[layer()] : callUnder() ? "" : clock()}
         </Text>
+        <Show when={F9900 && layer() === "plain" && callUnder()}>
+          <View class="absolute top-[3] h-[20] overflow-hidden rounded-sm" style={{ insetL: (STAGE_W - CALL_W) / 2, width: CALL_W, bgColor: color("green") }}>
+            <Text class="absolute left-0 top-[2] text-center font-mono text-sm leading-[16]" style={{ width: CALL_W, textColor: onto("green") }}>{callText().length > 5 ? callText() : `${ICON.phone} ${callText()}`}</Text>
+          </View>
+        </Show>
         <Show when={!F9900}>
         <Text class="absolute top-[2] text-right font-mono text-xs leading-[14]" style={{ insetL: statusRight() - 160, width: 160, opacity: layer() === "plain" ? 1 : 0, textColor: color("dark_foreground") }}>
           {layout()}

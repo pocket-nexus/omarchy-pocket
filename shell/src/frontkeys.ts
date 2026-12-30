@@ -7,8 +7,12 @@
 //   a field     Enter       -           cancels        its End
 //   text        Tab         open apps   line start     line end
 //   an applet   Enter       open apps   Backspace      -
+//   a page      Enter       open apps   goes back      -
 //   a touch app its A       open apps   Back           -
 //   nothing     the menu    open apps   -              -
+//
+// A page is Phone's or Messages': typed in as a text is, and gone through as a
+// phone's apps are. Its Back is a key of its own, as Backspace takes a letter.
 //
 // An applet can name another key for the middle one (applets/applet.ts), and
 // sym (Shift) with it is Tab in every one.
@@ -18,9 +22,9 @@
 // it reports no keys). No shell state here: the tests read this.
 
 /** What has the keys: a card (menu, panel, picker), a text field of the
- *  shell's, a window that takes text, one of the shell's own applets, a
- *  package's touch surface, or an empty workspace. */
-export type Place = "card" | "field" | "text" | "applet" | "app" | "nothing";
+ *  shell's, a window that takes text, one of the shell's own applets, one
+ *  with pages of its own, a package's touch surface, or an empty workspace. */
+export type Place = "card" | "field" | "text" | "applet" | "page" | "app" | "nothing";
 
 /** What a front key does: a key by its name for whatever has the keys, or one of these. */
 export type Front = { key: string } | "menu" | "close" | "press" | "back" | null;
@@ -32,7 +36,7 @@ export function frontKey(key: string, place: Place): Front {
     case "Tab":
       return place === "text" ? { key } : place === "nothing" ? "menu" : place === "app" ? "press" : { key: "Enter" };
     case "Home":
-      return place === "text" ? { key } : place === "field" ? { key: "Escape" } : place === "app" ? "back" : place === "nothing" ? null : { key: "Backspace" };
+      return place === "text" ? { key } : place === "field" ? { key: "Escape" } : place === "page" ? { key: "Back" } : place === "app" ? "back" : place === "nothing" ? null : { key: "Backspace" };
     case "End":
       return place === "text" || place === "field" ? { key } : place === "card" ? "close" : null;
     default:

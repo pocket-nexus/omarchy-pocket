@@ -53,10 +53,13 @@ export function actOnNewest(run: boolean) {
   return true;
 }
 
+/** The notice at stage point (x, y). */
+const toastAt = (x: number, y: number) => (x >= STAGE_W - 256 && y >= BAR_H + 6 ? toasts().slice(0, LIMIT)[Math.floor((y - BAR_H - 6) / 58)] : undefined);
+export const onToast = (x: number, y: number) => toastAt(x, y) !== undefined;
+
 /** A finger at stage point (x, y): the notice there runs and goes. */
 export function toastTap(x: number, y: number): boolean {
-  const at = Math.floor((y - BAR_H - 6) / 58);
-  const t = x >= STAGE_W - 256 && y >= BAR_H + 6 ? toasts().slice(0, LIMIT)[at] : undefined;
+  const t = toastAt(x, y);
   if (!t) return false;
   if (t.id < 0) drop(t.id);
   else void request(t.actionable ? { method: "notifyInvoke", notice: t.id, action: -1 } : { method: "notifyDismiss", notice: t.id });

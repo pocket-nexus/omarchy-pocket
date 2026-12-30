@@ -2,6 +2,7 @@
 // and the deck is the keyboard: the keys go to one thing at a time, in this
 // order, and the deck's layout follows the same thing.
 //
+//   a call          its screen on the f9900 (stage/call.tsx): the keys
 //   a text field    the lock, a Wi-Fi password: the keys, and the field under them
 //   the card        Omarchy's menu, a panel, the theme picker: the keys
 //                   (typing filters the menu, the arrows move, Enter opens,
@@ -20,6 +21,8 @@ import { createEffect, createMemo, createRoot, createSignal, on } from "solid-js
 import { appletOf } from "./applets/applet.ts";
 import { KEY_BUTTONS, NO_SINK, fieldSink, type KeySink, type Mods } from "./keys.ts";
 import { appletKeys, appletTyping } from "./packages.ts";
+import { callShown } from "./phone/ongoing.ts";
+import { callKeys } from "./stage/call.tsx";
 import { card, cardSink } from "./stage/card.tsx";
 import { terminalSink } from "./term/store.ts";
 import { current, focused } from "./workspaces.ts";
@@ -30,6 +33,7 @@ export const LAYOUTS: readonly Layout[] = ["keys", "pad"];
 
 /** The sink the keys go to now. */
 export function keySink(): KeySink {
+  if (callShown()) return callKeys;
   const field = fieldSink();
   if (field) return field;
   if (card()) return cardSink();

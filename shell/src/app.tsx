@@ -46,7 +46,7 @@ import { after } from "@pocketjs/framework/clock";
 import { BTN } from "@pocketjs/framework/input";
 import { onFrame } from "@pocketjs/framework/lifecycle";
 import { perform } from "./actions.ts";
-import { appletOf, type Applet } from "./applets/applet.ts";
+import { appletOf, focusedApplet, type Applet } from "./applets/applet.ts";
 import { request, type SystemState } from "./bridge.ts";
 import { chordFor, layerOf, MODIFIERS } from "./chords.ts";
 import { BODY_H, BODY_TOP, STRIP_H } from "./deck/geometry.ts";
@@ -65,6 +65,7 @@ import { glide } from "./motion.ts";
 import { remoteButtons } from "./remote-input.ts";
 import { stickTick } from "./stick.ts";
 import { Bar } from "./stage/bar.tsx";
+import { CallScreen } from "./stage/call.tsx";
 import { Card } from "./stage/card.tsx";
 import { KeySheet, sheetOpen } from "./stage/keysheet.tsx";
 import { closeQr, qrOpen, QrSheet } from "./stage/qrsheet.tsx";
@@ -77,6 +78,8 @@ import { Toasts } from "./stage/toasts.tsx";
 import { Wallpaper } from "./stage/wallpaper.tsx";
 import { Windows } from "./stage/windows.tsx";
 import { followCards, phoneAppFront } from "./phone-windows.ts";
+import { going } from "./phone/line.ts";
+import { callKey, callShown, knocking } from "./phone/ongoing.ts";
 import { state } from "./system.ts";
 import { composing } from "./term/ime.ts";
 import { Keyboard, keyboardTouch, resetKeyboard, sendKey } from "./term/keyboard.tsx";
@@ -130,7 +133,9 @@ export default function Shell() {
   // one of the phone's own apps came over it
   createEffect(on(phoneAppFront, (app, before) => app && app !== before && closeCard(), { defer: true }));
   // a card over one of them is the shell's, and the app is back after it
-  followCards(() => !!card() || sheetOpen() || qrOpen() || screensaverActive());
+  followCards(() => !!card() || sheetOpen() || qrOpen() || screensaverActive() || callShown());
+  // someone calls: the screensaver makes way
+  createEffect(on(knocking, (k) => k && screensaverActive() && stopScreensaver(), { defer: true }));
   // A new focus gets a fresh keyboard: no latched modifiers, the letters.
   createEffect(on(() => `${fieldSink() ? 1 : 0}:${card() ?? ""}:${focused()?.id ?? ""}`, resetKeyboard, { defer: true }));
   // A package off the current workspace is paused.
@@ -161,8 +166,8 @@ export default function Shell() {
     const settings = state()?.idle;
     if (!settings) return;
     // a package playing media counts as input: no screensaver or lock over a film.
-    // So does one of the phone's own apps in front, whose input the shell does not hear
-    if (mediaPlaying() || phoneAppFront()) lastInput = Date.now();
+    // So does one of the phone's own apps in front, whose input the shell does not hear, and a call
+    if (mediaPlaying() || phoneAppFront() || going().length) lastInput = Date.now();
     const idle = (Date.now() - lastInput) / 1000;
     if (saverDue && settings.screensaver > 0 && idle >= settings.screensaver) {
       saverDue = false;
@@ -304,6 +309,8 @@ export default function Shell() {
     if (up & BTN.START && !locked() && startReleased() === "tap") {
       const game = focusedPackage() && !focusedPackage()!.appletSurface && !card();
       if (game) startPulse = 4;
+      // the f9900's is its green Phone key: it answers, and calls the number that is there
+      else if (F9900 && (callKey() || (!card() && focusedApplet()?.start?.()))) return;
       else perform("menu");
     }
     superTick();
@@ -368,6 +375,7 @@ export default function Shell() {
       <Windows />
       <Bar now={now} focused={openPanel} />
       <Card />
+      <Show when={F9900}><CallScreen /></Show>
       <KeySheet />
       <QrSheet />
       <Osd />
