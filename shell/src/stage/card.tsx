@@ -26,9 +26,6 @@ export const card = (): CardKind | null => (pickerOpen() ? "picker" : openPanel(
 
 /** A key for the card that is up: a name (Up, Enter, Escape, ...). */
 export function cardKey(name: string) {
-  // the f9900's trackpad press sends Tab, its Back key Home: they choose and go back
-  if (F9900 && name === "Tab") name = "Enter";
-  if (F9900 && name === "Home") name = "Backspace";
   switch (card()) {
     case "picker":
       return pickerKey(name);

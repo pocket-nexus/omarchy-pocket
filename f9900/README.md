@@ -8,6 +8,8 @@ The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keep
 
 | Input | What it does |
 |---|---|
+| Middle key | chooses the selected row; Tab in a terminal; the menu on an empty workspace |
+| Middle key, held | the open apps, or every app when none is open |
 | Phone key, tapped | the menu |
 | Phone key, held with a letter | commands for windows and workspaces; Phone + K lists them |
 | Tap on an empty workspace, or on the mark at the top left | the menu |
@@ -15,7 +17,10 @@ The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keep
 | Drag in a list | scrolls it; a flick goes on until it runs out or a finger lands |
 | Drag up or down on a terminal | scrolls back to earlier output (about 1,000 lines); typing goes to the end again |
 | Swipe sideways | the next workspace |
-| Back | up one level, or closes the panel |
+| Back | up one level, or closes the panel; the start of the line in a terminal |
+| Red key | closes the menu or panel; the end of the line in a terminal |
+| Side keys | up and down |
+| sym or $, held | Shift or Ctrl |
 
 The phone's own apps open under Omarchy's bar and **stay on the workspace they opened on**. Tap another number to leave an app, and its number to come back to it: a workspace shows again what was in front on it, an app or a terminal. The number of the workspace shown goes to the next app there. The other numbers work with a menu or panel open too. Any other tap on the bar brings Omarchy to the front, with the panel or menu it opens; so does a swipe up from the bottom edge. Closing that panel or menu brings the app back. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
 
@@ -29,9 +34,9 @@ These keys work over an app too:
 | Phone + W or Q | closes the app |
 | Phone + Space | the menu |
 | Phone + K | the key list |
-| Phone + trackpad click | the next open window |
+| Phone + middle key | the next open window |
 
-All other keys with Phone reach the app as Alt, for example Alt + Enter in a terminal. A tap on the Phone key alone does nothing over an app.
+All other keys with Phone reach the app as Alt, for example Alt + Enter in a terminal. A tap on the Phone key alone does nothing over an app, and the middle key is Tab there. It looks like a BlackBerry's trackpad, but it is a button: the phone has nothing that senses a finger sliding over it.
 
 In a terminal or over ssh:
 

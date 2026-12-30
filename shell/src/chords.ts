@@ -382,7 +382,9 @@ function phoneSheet(layout: Layout): { title: string; rows: SheetRow[] }[] {
       title: "without it",
       rows: [
         { keys: "Phone", what: "tap: menu" },
-        { keys: "Menu", what: "Escape" },
+        { keys: "click", what: "choose, menu" },
+        { keys: " held", what: "open apps" },
+        { keys: "Home", what: "Escape" },
         { keys: "Back", what: "back a level" },
         { keys: "$", what: "Ctrl, held" },
         { keys: "sym", what: "Shift, held" },
@@ -391,7 +393,6 @@ function phoneSheet(layout: Layout): { title: string; rows: SheetRow[] }[] {
     {
       title: "a finger",
       rows: [
-        { keys: "tap", what: "open, focus" },
         { keys: "swipe", what: "workspace" },
         { keys: "top", what: "status bar" },
       ],

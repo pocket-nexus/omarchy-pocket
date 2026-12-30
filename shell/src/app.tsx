@@ -85,7 +85,7 @@ import { band, trackTouches, type TouchFrame } from "./touch.ts";
 import "./windows.ts";
 import { current, focused, revision, visibleWindows, windowsOn, WORKSPACES } from "./workspaces.ts";
 import { DECK_H, DECK_W, F9900, HAS_DECK, STAGE_H, STAGE_W, UCONSOLE } from "./screen.ts";
-import { onHardInput, onHardKey } from "./hardkeys.ts";
+import { onHardInput, onHardKey, settleMiddle } from "./hardkeys.ts";
 import { discardTrackball, sleepPointer, trackballAwake, trackballTick, wheeledWhile } from "./trackball.ts";
 import { closeHelp, panelDark, startPressed, startReleased, superLayer, superTick, toggleHelp, used } from "./super.ts";
 import { Controls, PhoneControls } from "./stage/controls.tsx";
@@ -286,6 +286,7 @@ export default function Shell() {
     // the f9900 has fingers where the uConsole has its ball
     const rolled = F9900 ? fingerTick() : trackballTick();
     if (down || rolled) input();
+    if (F9900 && (down || rolled)) settleMiddle();
     if (buttons & held & REPEATS) heldFor++;
     else heldFor = 0;
     held = buttons;

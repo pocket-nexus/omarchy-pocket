@@ -83,7 +83,8 @@ export { menuOpen };
 /** Shows the menu at its root, or closes it. */
 export function toggleMenu() {
   if (!menuOpen()) {
-    setStack((s) => s.slice(0, 1));
+    // at the row it was left on, without what was typed to find an app
+    setStack(([root]) => [root!.filter ? levelFor(ROOT_TITLE, MENU) : root!]);
     refreshApps();
   }
   setMenuOpen(!menuOpen());
@@ -193,6 +194,20 @@ export function showApps() {
   refreshApps();
   openAppsList();
   setMenuOpen(true);
+}
+
+/** The f9900's middle key held: the phone's open apps, or every app when none is open. */
+export function showOpenApps() {
+  const item = MENU.find((entry) => entry.provider === "phone-windows");
+  if (!item) return showApps();
+  run(PROVIDERS[item.provider]!.script).then((result) => {
+    const open = providerRows(item.id, item.provider, result.stdout);
+    if (!open.length) return showApps();
+    refreshApps();
+    entering = 1;
+    setStack([levelFor(ROOT_TITLE, MENU), levelFor(item.title, open)]);
+    setMenuOpen(true);
+  }, showApps);
 }
 
 /** The row the menu has selected. */

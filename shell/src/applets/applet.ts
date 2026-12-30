@@ -17,6 +17,8 @@ export interface Applet {
   Stage: (props: { w: number; h: number; focused: boolean }) => JSX.Element;
   /** plain gamepad buttons, and the keys that stand for them (keys.ts BUTTON_KEYS) */
   press?(key: number): void;
+  /** the key the f9900's middle key is here, when not Enter (frontkeys.ts) */
+  middle?: string;
   /** where the keyboard types while the applet edits text */
   keys?(): KeySink | null;
   /** the line above the keys: what the keys do here */

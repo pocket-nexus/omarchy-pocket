@@ -17,13 +17,18 @@
 //   another, Space hides or shows the bar
 //
 // A key SUPER does not bind does nothing while SUPER is held.
+import { after } from "@pocketjs/framework/clock";
 import { onTextEvent, type TextEvent } from "@pocketjs/framework/input";
 import { perform } from "./actions.ts";
 import type { Action } from "./chords.ts";
 import { parseKey, superAction } from "./superkeys.ts";
 import { keySink } from "./focus.ts";
+import { frontKey, Held, isFront, type Place } from "./frontkeys.ts";
+import { fieldSink } from "./keys.ts";
+import { appletTyping, pressApplet, pressBack } from "./packages.ts";
+import { appletOf } from "./applets/applet.ts";
 import { locked } from "./stage/lock.tsx";
-import { showMenu } from "./stage/menu.tsx";
+import { showMenu, showOpenApps } from "./stage/menu.tsx";
 import { closeQr, qrOpen } from "./stage/qrsheet.tsx";
 import { closeSheet, sheetOpen } from "./stage/keysheet.tsx";
 import { screensaverActive, stopScreensaver } from "./stage/screensaver.tsx";
@@ -33,7 +38,7 @@ import { act, current, focus, focused, WORKSPACES } from "./workspaces.ts";
 import { carryPhoneApp, closePhoneApp, nextPhoneApp, phoneAppFront } from "./phone-windows.ts";
 import { serve } from "./system.ts";
 import { F9900 } from "./screen.ts";
-import { card } from "./stage/card.tsx";
+import { card, closeCard } from "./stage/card.tsx";
 
 let typedHook: () => void = () => {};
 /** A key was typed on the keyboard: the pointer steps aside, as a laptop's does. */
@@ -88,9 +93,44 @@ serve("pocket.keys", {
 
 const summonRoot = () => perform("menu");
 
+/** What has the keys, for the f9900's front row. */
+function place(): Place {
+  if (fieldSink()) return "field";
+  if (card()) return "card";
+  const w = focused();
+  if (!w) return "nothing";
+  if (w.kind === "terminal") return "text";
+  if (w.kind === "app") return appletTyping(w.app) ? "field" : "app";
+  return appletOf(w)?.keys?.() ? "text" : "applet";
+}
+
+const middle = new Held(after);
+/** Another key or a finger came after the middle key: its press comes first. */
+export const settleMiddle = () => middle.up();
+
+function press(key: string) {
+  const at = place();
+  const does = frontKey(key, at);
+  if (does === "menu") summonRoot();
+  else if (does === "close") closeCard();
+  else if (does === "press") pressApplet();
+  else if (does === "back") pressBack();
+  else if (does) keySink().key(key === "Tab" && at === "applet" ? (appletOf(focused()!)?.middle ?? does.key) : does.key, { ctrl: false, alt: false, shift: false });
+}
+
+/** The middle key, Back or the red key of the f9900, by themselves. */
+function front(key: string, repeat: boolean) {
+  if (sheetOpen()) return closeSheet();
+  // held, Back and the red key go on in text alone; the middle key is held once
+  if (repeat) return key !== "Tab" && place() === "text" ? press(key) : undefined;
+  if (key !== "Tab" || card() || fieldSink()) return press(key);
+  middle.down(() => press(key), showOpenApps);
+}
+
 /** One text event from the keyboard. */
 export function hardKey(event: TextEvent) {
   inputHook();
+  if (F9900 && (event.kind === "commit" || (event.kind === "key" && (event.pressed ? !event.repeat : /(^|\+)Tab$/.test(event.key))))) settleMiddle();
   if (event.kind === "key" && ["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
     setModifier(event.key, event.pressed);
     return;
@@ -120,6 +160,7 @@ export function hardKey(event: TextEvent) {
   typedHook();
   // the f9900's Menu key sends Escape: with nothing on the stage to take it, Omarchy's menu
   if (F9900 && key === "Escape" && !focused() && !card()) return summonRoot();
+  if (F9900 && event.kind === "key" && isFront(key) && !mods.ctrl && !mods.alt && !shift) return front(key, event.repeat);
   const sink = keySink();
   if (event.kind === "commit") {
     for (const ch of key) sink.text(ch);

@@ -173,6 +173,7 @@ register({
   icon: "\u{f04c5}",
   Stage,
   hint: () => (view() === "stats" ? "Tab shows the processes" : "↑↓ move · ←→ by CPU or memory · Tab shows the stats"),
+  middle: "Tab",
   press(key) {
     if (key & BTN.TRIANGLE) toggleView();
     else if (key & BTN.UP) select(selected() - 1);

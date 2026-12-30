@@ -85,17 +85,22 @@ function learnTraits(path: string) {
   );
 }
 
-/** The function row's Back: the focused touch app hears Cross for BACK_FRAMES frames. */
-const BACK_FRAMES = 3;
-let backFor = 0;
-export const pressBack = () => {
-  backFor = BACK_FRAMES;
+/** The function row's Back: the focused touch app hears Cross for PRESS_FRAMES
+ *  frames; the f9900's middle key is its Circle. */
+const PRESS_FRAMES = 3;
+let pressFor = 0;
+let pressed = 0;
+const pressButton = (button: number) => {
+  pressed = button;
+  pressFor = PRESS_FRAMES;
 };
-/** Once per frame: the buttons a touch app hears, which are Back's alone. */
+export const pressBack = () => pressButton(BTN.CROSS);
+export const pressApplet = () => pressButton(BTN.CIRCLE);
+/** Once per frame: the buttons a touch app hears from these. */
 export function touchAppButtons(): number {
-  if (backFor === 0) return 0;
-  backFor--;
-  return BTN.CROSS;
+  if (pressFor === 0) return 0;
+  pressFor--;
+  return pressed;
 }
 
 /** An applet's touch surface in its window: its size in logical points and
