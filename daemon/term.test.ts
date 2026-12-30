@@ -1,6 +1,6 @@
 // What a finger scrolls in a terminal (term.ts), with real programs in it.
 import { afterAll, expect, test } from "bun:test";
-import { Terminals } from "./term.ts";
+import { SCROLLBACK, Terminals } from "./term.ts";
 import type { Cursor } from "./protocol.ts";
 
 const screens = new Map<number, { rows: string[]; cursor: Cursor }>();
@@ -13,7 +13,7 @@ const terminals = new Terminals({
   },
   title() {},
   exit() {},
-});
+}, SCROLLBACK);
 const sids: number[] = [];
 afterAll(() => sids.forEach((sid) => { try { terminals.get(sid).kill(); } catch {} }));
 
@@ -106,4 +106,21 @@ test("a code split between two pieces of output still works", async () => {
   t.term.resize(30, 10);
   await t.drawn();
   expect(t.rows().join("")).toContain("abready");
+});
+
+test("on the other devices a terminal keeps nothing above its screen", async () => {
+  const rows: string[] = [];
+  const plain = new Terminals({
+    rows: (_, changed) => changed.forEach(([y, runs]) => (rows[y] = runs.map((run) => run[1]).join("").trimEnd())),
+    title() {},
+    exit() {},
+  });
+  const term = plain.get(plain.open({ argv: ["sh", "-c", `sleep 0.1; for n in $(seq 1 30); do echo "$n aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; done; printf '\\033[H\\033[2J'; echo ready; cat`] }));
+  term.resize(40, 10);
+  for (let n = 0; n < 300 && rows[0] !== "ready"; n++) await Bun.sleep(10);
+  term.resize(20, 10);
+  await Bun.sleep(60);
+  expect(rows.slice(0, 10)).toEqual(["ready", "", "", "", "", "", "", "", "", ""]);
+  expect(term.scroll(3, 0, 0)).toBe(false);
+  term.kill();
 });

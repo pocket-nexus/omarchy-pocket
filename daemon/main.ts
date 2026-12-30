@@ -21,7 +21,7 @@ import { bridgePath, shellPath } from "./paths.ts";
 import { levelOsd, type AppNetLine, type DaemonMessage, type Request, type RunResult, type SystemState } from "./protocol.ts";
 import { AppNet } from "./companion.ts";
 import { CLOSED, Notifications } from "./notifications.ts";
-import { Terminals, type OpenOptions } from "./term.ts";
+import { SCROLLBACK, Terminals, type OpenOptions } from "./term.ts";
 import { wallpaper } from "./wallpaper.ts";
 import * as panels from "./panels.ts";
 import * as proxy from "./proxy.ts";
@@ -549,7 +549,7 @@ const terminals = new Terminals({
   rows: (sid, rows, cursor, full) => broadcast({ event: "termRows", sid, rows, cursor, full }),
   title: (sid, title) => broadcast({ event: "termTitle", sid, title }),
   exit: (sid, code) => broadcast({ event: "termExit", sid, code }),
-});
+}, phone.F9900 ? SCROLLBACK : 0);
 
 /** A new session; one some program started is announced so the shell shows it. */
 function openTerminal(options: OpenOptions, announce: boolean): number {

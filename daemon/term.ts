@@ -12,11 +12,13 @@ import { resolveCell, rowKey, rowRuns, type Cell } from "../vendor/pocket-term/h
 import { encodeKey } from "../vendor/pocket-term/host/keys.ts";
 import { outsidePackage, TERM_COLS, TERM_ROWS, type Cursor, type Run, type TermRow } from "./protocol.ts";
 
-// Rows kept above the screen, for a finger to scroll back to (the f9900). The
-// core would reflow its history into the screen when a window narrows, and
-// draw rows a clear (Ctrl+L) had removed back above the prompt: before a
+// Rows kept above the screen, for a finger to scroll back to: the f9900 asks
+// for them (main.ts). The other devices' shells have no scroll-back view, so
+// there a session keeps none, and its output goes to the core as it comes.
+// The core would reflow its history into the screen when a window narrows,
+// and draw rows a clear (Ctrl+L) had removed back above the prompt: before a
 // resize the session takes them over (`keep`), as they were drawn.
-const SCROLLBACK = 1000;
+export const SCROLLBACK = 1000;
 /** rows of a scroll that make one turn of a mouse wheel, for a program that reads the mouse */
 const WHEEL_ROWS = 3;
 /** a program that takes the whole screen, whose history is not there meanwhile */
@@ -110,7 +112,7 @@ class Session {
     this.marks.push(`${what} ${(performance.now() - this.opened).toFixed(0)}`);
   }
 
-  constructor(sid: number, options: OpenOptions, private readonly events: TermEvents) {
+  constructor(sid: number, options: OpenOptions, private readonly events: TermEvents, private readonly scrollback: number) {
     this.sid = sid;
     this.title = options.title || options.argv[0]!.split("/").pop()!;
     this.proc = Bun.spawn(options.argv, {
@@ -127,7 +129,7 @@ class Session {
     });
     this.mark("spawned");
     void this.proc.exited.then((code) => this.close(code));
-    void GhosttyCore.load({ wasmPath: ghosttyWasm(), scrollbackLimit: SCROLLBACK }).then(
+    void GhosttyCore.load({ wasmPath: ghosttyWasm(), scrollbackLimit: this.scrollback }).then(
       (core) => {
         if (this.closed) return;
         this.mark("core");
@@ -153,18 +155,20 @@ class Session {
       this.backlog.push(data);
       return;
     }
-    data = this.held + data;
-    const cut = data.search(UNFINISHED);
-    this.held = cut >= 0 && data.length - cut <= HELD_LIMIT ? data.slice(cut) : "";
-    if (this.held) data = data.slice(0, cut);
-    // its history cannot be taken over while a program has the whole screen
-    const full = core.usingAltScreen() ? -1 : data.search(FULL_SCREEN);
-    if (full >= 0) {
-      this.write(core, data.slice(0, full));
-      this.keep();
-      data = data.slice(full);
-    }
-    this.write(core, data);
+    if (this.scrollback) {
+      data = this.held + data;
+      const cut = data.search(UNFINISHED);
+      this.held = cut >= 0 && data.length - cut <= HELD_LIMIT ? data.slice(cut) : "";
+      if (this.held) data = data.slice(0, cut);
+      // its history cannot be taken over while a program has the whole screen
+      const full = core.usingAltScreen() ? -1 : data.search(FULL_SCREEN);
+      if (full >= 0) {
+        this.write(core, data.slice(0, full));
+        this.keep();
+        data = data.slice(full);
+      }
+      this.write(core, data);
+    } else core.writeString(data);
     // the core composes replies to the program's queries (DA, DSR, colours)
     for (let guard = 0; guard < 16; guard++) {
       const response = core.getResponse();
@@ -198,10 +202,10 @@ class Session {
   private keep() {
     const core = this.core;
     if (!core || core.usingAltScreen()) return;
-    const count = Math.min(SCROLLBACK, core.getScrollbackCount());
+    const count = Math.min(this.scrollback, core.getScrollbackCount());
     if (!count) return;
     for (let offset = count - 1; offset >= 0; offset--) this.past.push(rowRuns(cellsOf(this.cols, (x) => core.getScrollbackCell(offset, x))));
-    this.past = this.past.slice(-SCROLLBACK);
+    this.past = this.past.slice(-this.scrollback);
     core.writeString("\x1b[3J");
   }
 
@@ -338,7 +342,8 @@ export class Terminals {
   private readonly sessions = new Map<number, Session>();
   private nextSid = 1;
 
-  constructor(private readonly events: TermEvents) {}
+  /** `scrollback`: rows each session keeps above its screen */
+  constructor(private readonly events: TermEvents, private readonly scrollback = 0) {}
 
   open(options: OpenOptions): number {
     const sid = this.nextSid++;
@@ -348,7 +353,7 @@ export class Terminals {
         this.sessions.delete(id);
         this.events.exit(id, code);
       },
-    });
+    }, this.scrollback);
     this.sessions.set(sid, session);
     return sid;
   }
