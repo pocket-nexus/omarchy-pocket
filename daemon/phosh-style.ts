@@ -37,6 +37,21 @@ export function phoshStyle(colors: string, lock = "", picture = ""): string {
 
 /* Omarchy is the home screen: the wallpaper alone shows on the way there */
 phosh-home.omarchy phosh-overview, phosh-home.omarchy phosh-overview * { opacity: 0; }
+/* a swipe up from the edge still leads there; its line would lie on the app */
+phosh-home.omarchy #powerbar { opacity: 0; }
+phosh-home.omarchy .phosh-home-bar { background: none; }
+
+/* a notification as Omarchy's mako draws it */
+phosh-notification-frame .notification-container { background-color: ${bg}; border: 2px solid ${accent}; border-radius: 0; }
+phosh-notification-banner .notification-container { box-shadow: none; }
+phosh-notification-banner label { font-size: 22px; }
+phosh-notification-banner .message-area label:first-child { font-size: 26px; }
+phosh-notification-frame, phosh-notification-frame * { font-family: "JetBrainsMono Nerd Font", monospace; }
+phosh-notification-content .message-area image { border-radius: 0; }
+phosh-notification-content .actions-area button,
+phosh-notification-content .actions-area button:first-child,
+phosh-notification-content .actions-area button:last-child,
+phosh-notification-content .actions-area button:only-child { border-radius: 0; border-width: 1px 0 0 0; color: ${accent}; }
 
 phosh-top-panel, phosh-lockscreen, phosh-lockscreen button, phosh-lockscreen entry {
   font-family: "JetBrainsMono Nerd Font", monospace;
@@ -76,5 +91,41 @@ phosh-keypad button { font-family: inherit; color: ${bright}; border-radius: 0; 
 phosh-keypad button:active, phosh-keypad button:hover, phosh-keypad button:hover:active { background: ${c.selection ?? raised}; }
 phosh-keypad button:focus { background: none; }
 phosh-keypad label.digit { font-size: 32px; font-weight: 400; }
+`;
+}
+
+/** The first line of a fuzzel.ini written here: one of the user's own is left alone. */
+export const FUZZEL_MARK = "# written by omarchy-theme-set";
+
+/** The phone's quick launcher (its ALT key with Space, fuzzel) in the theme's
+ *  colours, over `base`, the system's own settings for it. */
+export function fuzzelStyle(colors: string, base = ""): string {
+  const c = hexes(colors);
+  const bg = c.background ?? "#1a1b26";
+  const fg = c.foreground ?? "#a9b1d6";
+  const bright = c.bright_foreground ?? fg;
+  const accent = c.accent ?? c.blue ?? fg;
+  const raised = c.selection ?? c.lighter_background ?? bg;
+  const as = (colour: string) => `${colour.slice(1)}ff`;
+  return `${FUZZEL_MARK}
+[main]
+${base && `include=${base}\n`}font=JetBrainsMono Nerd Font:size=12.5,Noto Sans CJK SC:size=12.5
+
+[colors]
+background=${as(bg)}
+text=${as(fg)}
+prompt=${as(accent)}
+placeholder=${as(fg)}
+input=${as(bright)}
+match=${as(accent)}
+selection=${as(raised)}
+selection-text=${as(bright)}
+selection-match=${as(accent)}
+counter=${as(fg)}
+border=${as(accent)}
+
+[border]
+width=2
+radius=0
 `;
 }

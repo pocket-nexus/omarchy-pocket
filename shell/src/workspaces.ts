@@ -179,8 +179,8 @@ export function find(match: (w: Win) => boolean): Win | null {
   return wm.find(match);
 }
 
-export function open(content: Content): number {
-  return act((m) => m.open(content));
+export function open(content: Content, ws?: number): number {
+  return act((m) => m.open(content, ws));
 }
 
 export function closeWindow(id: number) {

@@ -17,6 +17,8 @@ use std::{
 
 /// KEY_RIGHTALT: the Phone key.
 const PHONE_KEY: u32 = 100;
+/// KEY_LEFTMETA: SUPER as a plain modifier.
+const SUPER_KEY: u16 = 125;
 
 struct Finger {
     /// the seat's id for it; `None` once the finger is up
@@ -35,6 +37,8 @@ pub struct Seat {
     phone: bool,
     /// the Phone key went down since the last sample
     phone_tapped: bool,
+    /// the Phone key came down in another window and is still held: SUPER, and no tap when it goes up
+    phone_carried: bool,
     /// the key that repeats and when next
     repeat: Option<(u16, Instant)>,
     /// the compositor's delay before a held key repeats, and the time between two
@@ -51,6 +55,7 @@ impl Default for Seat {
             down: Vec::new(),
             phone: false,
             phone_tapped: false,
+            phone_carried: false,
             repeat: None,
             rate: (Duration::from_millis(400), Duration::from_millis(40)),
             fingers: Vec::new(),
@@ -68,6 +73,9 @@ impl Seat {
 
     pub fn key(&mut self, code: u32, pressed: bool, now: Instant) {
         if code == PHONE_KEY {
+            if self.drop_carried() && !pressed {
+                return;
+            }
             self.phone = pressed;
             self.phone_tapped |= pressed;
             return;
@@ -85,8 +93,26 @@ impl Seat {
         }
     }
 
+    /// The keyboard came from another window with `held` down. A shortcut there
+    /// (f9900/phosh) brings the shell forward while the Phone key is still held.
+    pub fn enter(&mut self, held: impl IntoIterator<Item = u32>) {
+        if held.into_iter().any(|code| code == PHONE_KEY) && !self.phone && !self.phone_carried {
+            self.phone_carried = true;
+            self.events.push((SUPER_KEY, 1));
+        }
+    }
+
+    fn drop_carried(&mut self) -> bool {
+        let carried = std::mem::take(&mut self.phone_carried);
+        if carried {
+            self.events.push((SUPER_KEY, 0));
+        }
+        carried
+    }
+
     /// The keyboard went to another window: nothing is held here any more.
     pub fn release_keys(&mut self) {
+        self.drop_carried();
         for code in std::mem::take(&mut self.down) {
             self.events.push((code, 0));
         }
@@ -124,7 +150,7 @@ impl Seat {
 
     /// Whether something is held or waits to be sampled.
     pub fn busy(&self) -> bool {
-        !self.events.is_empty() || !self.down.is_empty() || self.phone || self.phone_tapped || !self.fingers.is_empty() || !self.cancelled.is_empty()
+        !self.events.is_empty() || !self.down.is_empty() || self.phone || self.phone_tapped || self.phone_carried || !self.fingers.is_empty() || !self.cancelled.is_empty()
     }
 
     fn sample(&mut self, frame: &mut InputFrameBuilder, now: Instant) {
@@ -316,6 +342,28 @@ mod tests {
         assert_eq!(frame.buttons, 0);
         assert_eq!(texts(&frame), ["up Control", "up ArrowLeft"]);
         assert!(!seat.busy());
+    }
+
+    #[test]
+    fn the_phone_key_held_from_another_window_is_super_until_it_goes_up() {
+        let (mut seat, now) = (Seat::default(), Instant::now());
+        seat.enter([2, 100]);
+        seat.key(3, true, now); // 2
+        let frame = sample(&mut seat, now);
+        assert_eq!((frame.buttons, texts(&frame)), (0, vec!["down Meta".to_owned(), "down Meta+2".to_owned()]));
+        seat.key(3, false, now);
+        seat.key(100, false, now);
+        let frame = sample(&mut seat, now);
+        assert_eq!((frame.buttons, texts(&frame).last().map(String::as_str)), (0, Some("up Meta")));
+        assert!(!seat.busy());
+        // its next press is one of its own
+        seat.key(100, true, now);
+        assert_eq!(sample(&mut seat, now).buttons, btn::START);
+        // and the keyboard may leave again first
+        seat.release_keys();
+        seat.enter([100]);
+        seat.release_keys();
+        assert_eq!(texts(&sample(&mut seat, now)), ["down Meta", "up Meta"]);
     }
 
     #[test]

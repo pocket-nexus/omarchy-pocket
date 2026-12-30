@@ -5,15 +5,23 @@
 //   going to a workspace   shows the app used last on it; without one, the shell
 //   an app coming forward  (from the menu, a call) goes to its workspace
 //   an app closing         stays on the workspace, with the app used before it
+//   SUPER + Shift + 1-5    takes the app in front along
+//   a card over an app     (the menu, a panel) has the shell in front while it
+//                          is up, and the app comes back after it, unless
+//                          what the card did put something else in front
 //
 // phone-windows.ts wires this to the host program, which knows the windows
 // (host/src/window/apps.rs). An app is its number there; 0 is the shell.
 
 /** Seconds the desktop has to bring forward what was asked for. */
 const SETTLE = 0.5;
+/** Seconds after its start in which the shell hears of the apps that were open before. */
+const KEPT = 5;
 
 export interface Report {
   open: number[];
+  /** what each is, by its desktop file's name */
+  names: string[];
   /** null: neither an app nor the shell, as under the lock */
   front: number | null;
 }
@@ -40,15 +48,23 @@ export class PhoneApps {
   private recent: number[] = [];
   private asked: number | null = null;
   private last: Report | null = null;
+  private names = new Map<number, string>();
+  /** the app a card lies over, and `raises` as the card came up */
+  private under: { app: number; raises: number } | null = null;
 
-  constructor(private desk: Desk) {}
+  /** `kept`: name and workspace of the apps that were open when the shell last ran */
+  constructor(private desk: Desk, private kept: [string, number][] = []) {
+    // an app that opens later is a new one
+    if (kept.length) desk.later(KEPT, () => (this.kept = []));
+  }
 
   /** What the desktop says is open and in front. */
   report(report: Report) {
     this.last = report;
     const open = new Set(report.open);
     for (const app of [...this.places.keys()]) if (!open.has(app)) this.places.delete(app);
-    for (const app of report.open) if (!this.places.has(app)) this.places.set(app, this.desk.current());
+    this.names = new Map(report.open.map((app, i) => [app, report.names[i] ?? ""]));
+    for (const app of report.open) if (!this.places.has(app)) this.places.set(app, this.placeOf(app));
     this.recent = this.recent.filter((app) => open.has(app));
     if (this.front && !open.has(this.front)) {
       // the desktop brings any other app forward, from whichever workspace
@@ -89,9 +105,54 @@ export class PhoneApps {
     });
   }
 
+  /** Takes the app in front to workspace `ws`, and goes there with it. */
+  carry(ws: number) {
+    if (!this.places.has(this.front) || ws === this.places.get(this.front)) return;
+    this.places.set(this.front, ws);
+    this.desk.go(ws);
+    this.desk.changed();
+  }
+
+  /** A card of the shell's came up. */
+  cover() {
+    if (!this.front) return;
+    const app = this.front;
+    if (this.asked !== 0) this.raise(0);
+    this.under = { app, raises: this.raises };
+  }
+
+  /** The card is gone: back to the app under it, if nothing went to the front since. */
+  uncover() {
+    const under = this.under;
+    this.under = null;
+    if (!under || under.raises !== this.raises || (this.front && this.front !== under.app)) return;
+    if (this.places.get(under.app) === this.desk.current()) this.raise(under.app);
+  }
+
+  /** The shell has something to show in its own place: no way back from the card. */
+  stay() {
+    this.under = null;
+  }
+
+  /** A new window of the shell's: it is in front, as any new window is. */
+  opened() {
+    this.under = null;
+    if (this.front) this.raise(0);
+  }
+
+  /** The open apps' names and workspaces, for `kept`. */
+  keep(): [string, number][] {
+    return [...[...this.places].map(([app, ws]): [string, number] => [this.names.get(app) ?? "", ws]), ...this.kept];
+  }
+
   /** The apps on a workspace. */
   on(ws: number): number[] {
     return [...this.places].filter(([, place]) => place === ws).map(([app]) => app);
+  }
+
+  private placeOf(app: number): number {
+    const at = this.kept.findIndex(([name]) => name === this.names.get(app));
+    return at < 0 ? this.desk.current() : this.kept.splice(at, 1)[0]![1];
   }
 
   private arrive(app: number) {

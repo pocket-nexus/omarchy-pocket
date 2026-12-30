@@ -66,7 +66,7 @@ import { remoteButtons } from "./remote-input.ts";
 import { stickTick } from "./stick.ts";
 import { Bar } from "./stage/bar.tsx";
 import { Card } from "./stage/card.tsx";
-import { KeySheet } from "./stage/keysheet.tsx";
+import { KeySheet, sheetOpen } from "./stage/keysheet.tsx";
 import { closeQr, qrOpen, QrSheet } from "./stage/qrsheet.tsx";
 import { lock, locked, LockStage } from "./stage/lock.tsx";
 import { Osd } from "./stage/osd.tsx";
@@ -76,7 +76,7 @@ import { Screensaver, screensaverActive, ScreensaverDeck, startScreensaver, stop
 import { Toasts } from "./stage/toasts.tsx";
 import { Wallpaper } from "./stage/wallpaper.tsx";
 import { Windows } from "./stage/windows.tsx";
-import { phoneAppFront } from "./phone-windows.ts";
+import { followCards, phoneAppFront } from "./phone-windows.ts";
 import { state } from "./system.ts";
 import { composing } from "./term/ime.ts";
 import { Keyboard, keyboardTouch, resetKeyboard, sendKey } from "./term/keyboard.tsx";
@@ -129,6 +129,8 @@ export default function Shell() {
   createEffect(on(locked, (l) => l && closeCard(), { defer: true }));
   // one of the phone's own apps came over it
   createEffect(on(phoneAppFront, (app, before) => app && app !== before && closeCard(), { defer: true }));
+  // a card over one of them is the shell's, and the app is back after it
+  followCards(() => !!card() || sheetOpen() || qrOpen() || screensaverActive());
   // A new focus gets a fresh keyboard: no latched modifiers, the letters.
   createEffect(on(() => `${fieldSink() ? 1 : 0}:${card() ?? ""}:${focused()?.id ?? ""}`, resetKeyboard, { defer: true }));
   // A package off the current workspace is paused.

@@ -49,6 +49,9 @@ case $1 in
   off)
     systemctl --user disable --now "${units[@]}"
     restore_wallpapers
+    # the quick launcher's colours, unless they are the user's own (omarchy-theme-set)
+    launcher=$HOME/.config/fuzzel/fuzzel.ini
+    [[ -f $launcher && $(head -1 "$launcher") == "# written by omarchy-theme-set" ]] && rm "$launcher"
     [[ -L $dropin ]] || exit 0
     rm "$dropin"
     rmdir --ignore-fail-on-non-empty "${dropin%/*}"

@@ -2,7 +2,7 @@
 //! which are open and which window is in front, told to the shell as a bridge
 //! line when it changes, and one brought to the front when the shell asks:
 //!
-//! `{"event":"phoneApps","open":[1,2],"front":2}`
+//! `{"event":"phoneApps","open":[1,2],"names":["sm.puri.Chatty","firefox-esr"],"front":2}`
 //!
 //! An app's number lasts until it closes. 0 is the shell itself, and `front`
 //! is null while neither has the keyboard, as under the lock. A dialog counts
@@ -52,7 +52,7 @@ impl Apps {
         }
         let number = |app: &App| if app.name == APP_ID { 0 } else { app.id };
         let known = || self.list.iter().filter(|a| a.known);
-        let open: Vec<String> = known().filter(|a| a.name != APP_ID && self.owner(a).id == a.id).map(|a| a.id.to_string()).collect();
+        let open: Vec<(u32, &str)> = known().filter(|a| a.name != APP_ID && self.owner(a).id == a.id).map(|a| (a.id, a.name.as_str())).collect();
         let front = known().find(|a| a.active).map_or("null".into(), |a| number(self.owner(a)).to_string());
         let line = line(&open, &front);
         if line == self.told {
@@ -68,10 +68,18 @@ impl Apps {
             app.handle.activate(seat);
         }
     }
+
+    /// Asks the app in front to close its window, as a dialog's it is the dialog's.
+    pub fn close_front(&self) {
+        if let Some(app) = self.list.iter().find(|a| a.known && a.active && a.name != APP_ID) {
+            app.handle.close();
+        }
+    }
 }
 
-fn line(open: &[String], front: &str) -> String {
-    format!(r#"{{"event":"phoneApps","open":[{}],"front":{front}}}"#, open.join(","))
+fn line(open: &[(u32, &str)], front: &str) -> String {
+    let (ids, names): (Vec<u32>, Vec<&str>) = open.iter().copied().unzip();
+    format!(r#"{{"event":"phoneApps","open":{},"names":{},"front":{front}}}"#, serde_json::json!(ids), serde_json::json!(names))
 }
 
 impl Dispatch<Manager, ()> for Events {
@@ -115,7 +123,7 @@ impl Dispatch<Handle, ()> for Events {
 mod tests {
     #[test]
     fn the_shell_reads_the_line_as_json() {
-        assert_eq!(super::line(&["1".into(), "4".into()], "4"), r#"{"event":"phoneApps","open":[1,4],"front":4}"#);
-        assert_eq!(super::line(&[], "null"), r#"{"event":"phoneApps","open":[],"front":null}"#);
+        assert_eq!(super::line(&[(1, "a"), (4, "b\"c")], "4"), r#"{"event":"phoneApps","open":[1,4],"names":["a","b\"c"],"front":4}"#);
+        assert_eq!(super::line(&[], "null"), r#"{"event":"phoneApps","open":[],"names":[],"front":null}"#);
     }
 }

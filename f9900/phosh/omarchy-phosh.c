@@ -10,7 +10,10 @@
 //     (host/src/window/bar.rs);
 //   - while Omarchy's window is in front Phosh's home bar lies under it too,
 //     so a touch at the screen's edge no longer draws it over Omarchy. Over a
-//     phone app it is where it always was;
+//     phone app it is there to swipe up from, unseen, and takes no room;
+//   - over a phone app the Phone key with a key of `shortcuts` below is
+//     Omarchy's SUPER with that key, and goes to its shell. Its other keys
+//     stay the app's own Alt: Enter, B and F are a terminal's;
 //   - Phosh wears the Omarchy theme's colours, and changes with it;
 //   - dev.omarchy.Phosh on the session bus: `notifications` pulls Phosh's
 //     panel down over Omarchy, `open` starts an app or brings it to the front.
@@ -28,11 +31,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #define APP_ID "dev.omarchy.pocket"
 /** The height of Omarchy's bar and of Phosh's, in pixels: the room at the top the phone's apps leave. */
 #define BAR 52
 #define PHOSH_BAR 32
+#define PHOSH_HOME_BAR 15
+/** Omarchy's shell as commands reach it, in the runtime directory (daemon/paths.ts). */
+#define SHELL_SOCKET "omarchy-shell-f9900.sock"
+/** How long the shell has to answer a shortcut before its window comes to the front regardless. */
+#define ANSWER_MS 1500
 /** How long Phosh's own home stays out of sight with no Omarchy window: at login, and while the shell restarts. */
 #define GRACE_MS 20000
 
@@ -51,6 +62,8 @@ extern Object g_object_new(size_t type, const char *, ...);
 extern Object g_object_ref_sink(Object);
 extern void g_object_unref(Object);
 extern size_t g_type_from_name(const char *);
+extern Object g_initable_new(size_t type, void *cancel, void **error, const char *, ...);
+extern const char *g_action_get_name(Object);
 extern const char *g_variant_get_string(void *, size_t *length);
 extern Object g_desktop_app_info_new_from_filename(const char *);
 extern unsigned long g_signal_connect_data(Object, const char *, void (*f)(void), void *data, void *destroy, int flags);
@@ -132,7 +145,8 @@ static bool waiting = true;  // no Omarchy window, but one is expected
 static bool leaving;    // Phosh's home is folding to show Omarchy
 static bool pulled;     // Phosh's panel is down, from Omarchy's menu
 static bool raised;     // for that it is over everything
-static int room = PHOSH_BAR; // what it keeps free at the top, which it does not tell
+/** What a bar keeps free at its edge, which it does not tell. */
+static int room[SURFACES] = { [HOME] = PHOSH_HOME_BAR, [PANEL] = PHOSH_BAR };
 static unsigned waiting_timer, arrange_idle, search_timer, reload_timer;
 static Object colours;
 static const char *colours_path;
@@ -166,6 +180,17 @@ static void put(Object surface, int layer, bool ours) {
   commit(surface);
 }
 
+static void keep_free(int bar, int height) {
+  if (!surfaces[bar] || room[bar] == height) return;
+  // the compositor counts it when the bar next moves: a pixel out of sight, and back
+  int by = height == (bar == HOME ? PHOSH_HOME_BAR : PHOSH_BAR) ? 1 : -1;
+  room[bar] = height;
+  g_object_set(surfaces[bar], "exclusive", height, "margin-folded", number(surfaces[bar], "margin-folded") + by, NULL);
+  commit(surfaces[bar]);
+}
+
+static void take_keys(bool take);
+
 static int arrange(void *_) {
   arrange_idle = 0;
   bool front = omarchy && latest == omarchy;
@@ -176,13 +201,10 @@ static int arrange(void *_) {
     put(surfaces[i], layer, panel && raised);
   }
   raised = pulled;
-  int wanted = omarchy ? BAR : PHOSH_BAR;
-  if (surfaces[PANEL] && room != wanted) {
-    room = wanted;
-    // the compositor counts it when the panel next moves: a pixel up, out of sight, and back
-    g_object_set(surfaces[PANEL], "exclusive", room, "margin-folded", number(surfaces[PANEL], "margin-folded") + (omarchy ? -1 : 1), NULL);
-    commit(surfaces[PANEL]);
-  }
+  keep_free(PANEL, omarchy ? BAR : PHOSH_BAR);
+  keep_free(HOME, omarchy ? 0 : PHOSH_HOME_BAR);
+  // Omarchy hears its own keys when it is in front
+  take_keys(omarchy && latest && !front);
   for (int i = HOME; i <= HOME_BACK; i++) {
     if (!surfaces[i]) continue;
     Object style = gtk_widget_get_style_context(surfaces[i]);
@@ -221,6 +243,59 @@ static void home_changed(void) {
     leaving = false;
     bring_omarchy(); // the home screen had the keyboard until now
   }
+}
+
+// ---- Omarchy's shortcuts over a phone app -----------------------------------
+
+/** What the compositor calls them, and the shell (superAction in shell/src/superkeys.ts).
+ *  Tab and Escape are the compositor's own: they go through the open windows. */
+static const struct { const char *keys, *name; bool shift; } shortcuts[] = {
+  { "<Alt>1", "1", false }, { "<Alt>2", "2", false }, { "<Alt>3", "3", false }, { "<Alt>4", "4", false }, { "<Alt>5", "5", false },
+  { "<Alt><Shift>1", "1", true }, { "<Alt><Shift>2", "2", true }, { "<Alt><Shift>3", "3", true }, { "<Alt><Shift>4", "4", true }, { "<Alt><Shift>5", "5", true },
+  { "<Alt>Left", "Left", false }, { "<Alt>Right", "Right", false }, { "<Alt><Shift>Left", "Left", true }, { "<Alt><Shift>Right", "Right", true },
+  { "<Alt>w", "w", false }, { "<Alt>q", "q", false }, { "<Alt>k", "k", false }, { "<Alt>space", " ", false },
+};
+enum { SHORTCUTS = sizeof shortcuts / sizeof *shortcuts };
+
+static int answered(void *data) {
+  int fd = (int)(intptr_t)data;
+  char answer[2];
+  // no shell, or one that hangs: at least its window is there
+  if (read(fd, answer, sizeof answer) != sizeof answer || memcmp(answer, "OK", sizeof answer) != 0) bring_omarchy();
+  close(fd);
+  return 0;
+}
+
+static void shortcut(Object action, void *parameter, void *_) {
+  const char *keys = g_action_get_name(action), *runtime = getenv("XDG_RUNTIME_DIR");
+  int i = 0;
+  while (i < SHORTCUTS && strcmp(shortcuts[i].keys, keys) != 0) i++;
+  if (i == SHORTCUTS || !runtime || locked()) return;
+  struct sockaddr_un to = { .sun_family = AF_UNIX };
+  char line[64];
+  int length = snprintf(line, sizeof line, "pocket.keys\x1fsuper\x1f%s\x1f%s\x1e", shortcuts[i].name, shortcuts[i].shift ? "shift" : "");
+  snprintf(to.sun_path, sizeof to.sun_path, "%s/" SHELL_SOCKET, runtime);
+  int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+  if (fd < 0) return bring_omarchy();
+  // a full queue or no one there: `answered` finds no answer
+  if (connect(fd, (struct sockaddr *)&to, sizeof to) == 0 && send(fd, line, length, MSG_NOSIGNAL) == length) g_timeout_add(ANSWER_MS, answered, (void *)(intptr_t)fd);
+  else answered((void *)(intptr_t)fd);
+}
+
+static void take_keys(bool take) {
+  static Object keys; // Phosh's own way to a global shortcut; without it, as it goes, the shortcuts are gone
+  if (take == !!keys) return;
+  if (!take) {
+    g_object_unref(keys);
+    keys = NULL;
+    return;
+  }
+  size_t type = g_type_from_name("PhoshKeyboardEvents");
+  if (type) keys = g_initable_new(type, NULL, NULL, NULL);
+  if (!keys) return;
+  ActionEntry entries[SHORTCUTS] = { 0 };
+  for (int i = 0; i < SHORTCUTS; i++) entries[i].name = shortcuts[i].keys, entries[i].activate = shortcut;
+  g_action_map_add_action_entries(keys, entries, SHORTCUTS, NULL);
 }
 
 // ---- the panel, pulled down from Omarchy ------------------------------------
@@ -396,7 +471,8 @@ static int find_surfaces(void *_) {
 /** Phosh makes its bars anew when its screen changes. */
 static void surface_destroyed(Object widget, void *slot) {
   *(Object *)slot = NULL;
-  if (slot == &surfaces[PANEL]) room = PHOSH_BAR;
+  if (slot == &surfaces[PANEL]) room[PANEL] = PHOSH_BAR;
+  if (slot == &surfaces[HOME]) room[HOME] = PHOSH_HOME_BAR;
   if (!search_timer) search_timer = g_timeout_add(200, find_surfaces, NULL);
 }
 

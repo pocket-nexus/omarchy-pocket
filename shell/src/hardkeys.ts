@@ -23,13 +23,15 @@ import type { Action } from "./chords.ts";
 import { parseKey, superAction } from "./superkeys.ts";
 import { keySink } from "./focus.ts";
 import { locked } from "./stage/lock.tsx";
-import { summon } from "./stage/menu.tsx";
+import { showMenu } from "./stage/menu.tsx";
 import { closeQr, qrOpen } from "./stage/qrsheet.tsx";
 import { closeSheet, sheetOpen } from "./stage/keysheet.tsx";
 import { screensaverActive, stopScreensaver } from "./stage/screensaver.tsx";
 import { closeHelp, keyboardMods, panelDark, setModifier, superLayer, used } from "./super.ts";
 import { openTerminal } from "./term/store.ts";
-import { act, focus, focused } from "./workspaces.ts";
+import { act, current, focus, focused, WORKSPACES } from "./workspaces.ts";
+import { carryPhoneApp, closePhoneApp, nextPhoneApp, phoneAppFront } from "./phone-windows.ts";
+import { serve } from "./system.ts";
 import { F9900 } from "./screen.ts";
 import { card } from "./stage/card.tsx";
 
@@ -45,7 +47,7 @@ function superKey(key: string, shift: boolean): boolean {
   const action = superAction(key, shift);
   if (!action) return false;
   if (action === "terminal") openTerminal();
-  else if (action === "system") summon("system");
+  else if (action === "system") showMenu("system");
   else if (/^ws\d$/.test(action)) focus(Number(action.slice(2)));
   else if (/^carry\d$/.test(action)) {
     const target = Number(action.slice(5));
@@ -53,6 +55,36 @@ function superKey(key: string, shift: boolean): boolean {
   } else perform(action as Action);
   return true;
 }
+
+/** SUPER with a key while one of the phone's own apps is in front, where the
+ *  phone's desktop hears it (f9900/phosh): the app is the window it is about. */
+function superOverApp(key: string, shift: boolean) {
+  const action = superAction(key, shift);
+  if (!action) return;
+  const beside = current() + (key === "Left" ? -1 : 1);
+  const target = /^(ws|carry)\d$/.test(action) ? Number(action.slice(-1)) : beside;
+  const there = target >= 0 && target < WORKSPACES;
+  if (/^(ws\d|focus\.(left|right))$/.test(action)) {
+    // the number of the workspace shown is its next app, as on the bar
+    if (there) target === current() ? nextPhoneApp() : focus(target);
+  } else if (/^(carry\d|swap\.(left|right))$/.test(action)) {
+    if (there) carryPhoneApp(target);
+  } else if (action === "close") closePhoneApp();
+  else {
+    // the menu and the key sheet lie over it (followCards)
+    if (action === "system") showMenu("system");
+    else perform(action as Action);
+  }
+}
+
+serve("pocket.keys", {
+  super: (key = "", shift = "") => {
+    inputHook();
+    if (locked()) return;
+    if (phoneAppFront()) superOverApp(key, shift === "shift");
+    else superKey(key, shift === "shift");
+  },
+});
 
 const summonRoot = () => perform("menu");
 

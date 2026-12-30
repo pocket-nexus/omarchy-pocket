@@ -26,6 +26,7 @@ import { serve } from "../system.ts";
 import { applets } from "../applets/applet.ts";
 import { openWindow } from "../windows.ts";
 import { openPackage } from "../packages.ts";
+import { stayOnShell, whileRunning } from "../phone-windows.ts";
 import { CARD_BOX, CARD_ROWS, CARD_RULE, CARD_W } from "./geometry.ts";
 import { createList, List, type ListState } from "../deck/list.tsx";
 import { PIN, pinIds } from "../deck/pins.ts";
@@ -300,11 +301,13 @@ function activate(item: MenuItem) {
   if (item.open) {
     // the window takes the stage; the menu is at its root when it comes back
     if (openWindow(item.open)) closeMenu();
+    stayOnShell();
     return;
   }
   if (item.applet) {
     // a package opens in a window beside the focused one, as any window does
     closeMenu();
+    stayOnShell();
     openPackage(item.applet, item.label, item.aux === true, item.appletSurface === true, { pad: item.pad === true, hover: item.hover === true });
     return;
   }
@@ -312,8 +315,15 @@ function activate(item: MenuItem) {
     // as Omarchy's menu exits once a row runs, so the card goes
     closeMenu();
     // one of the phone's own apps takes a moment to come up over the shell
-    if (F9900 && item.action.startsWith("omarchy-pocket-launch")) toast({ icon: item.icon, title: item.label, body: "opening...", tone: "info" }, 3);
-    run(item.action).then(
+    if (F9900 && item.action.startsWith("omarchy-pocket-launch")) {
+      toast({ icon: item.icon, title: item.label, body: "opening...", tone: "info" }, 3);
+      stayOnShell();
+    }
+    // Open Apps brings another to the front
+    if (/^omarchy-pocket-windows .*focus/.test(item.action)) stayOnShell();
+    const work = run(item.action);
+    whileRunning(work);
+    work.then(
       (result) => {
         if (result.code !== 0) {
           toast({ icon: ERROR, title: `${item.label} failed (${result.code ?? "signal"})`, body: lastLine(result.stderr) || lastLine(result.stdout), tone: "error" });
@@ -338,6 +348,13 @@ export function summon(id: string) {
   return true;
 }
 
+/** The menu, open at `id`. */
+export function showMenu(id: string) {
+  summon(id);
+  refreshApps();
+  setMenuOpen(true);
+}
+
 // `omarchy-shell shell summon|toggle omarchy.menu '{"menu":"system"}'` and Omarchy's
 // menu aliases land here; other plugins are not in Omarchy Pocket yet.
 function summonPlugin(id: string, payloadJson: string) {
@@ -346,9 +363,7 @@ function summonPlugin(id: string, payloadJson: string) {
     try {
       menu = JSON.parse(payloadJson || "{}").menu || "root";
     } catch {}
-    summon(menu);
-    refreshApps();
-    setMenuOpen(true);
+    showMenu(menu);
     return "ok";
   }
   const panelName = id.replace(/^omarchy\./, "") as PanelName;

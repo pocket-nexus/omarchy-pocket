@@ -7,6 +7,7 @@ import { createSignal, type Accessor, type Setter } from "solid-js";
 import { onEvent, request } from "../bridge.ts";
 import { TERM_ROWS, type Cursor, type Run } from "../../../daemon/protocol.ts";
 import type { KeySink } from "../keys.ts";
+import { terminalPlace } from "../phone-windows.ts";
 import { closeWindow, find, focused, focusWindow, open } from "../workspaces.ts";
 import { watching } from "../watch.ts";
 
@@ -139,7 +140,7 @@ function reconcile() {
     for (const s of list) {
       session(s.sid, s.title).setTitle(s.title);
       // a session that outlived a shell restart gets its window back
-      if (!find(isSession(s.sid))) open({ kind: "terminal", sid: s.sid });
+      if (!find(isSession(s.sid))) open({ kind: "terminal", sid: s.sid }, terminalPlace(s.sid));
     }
     for (;;) {
       const dead = find((w) => w.kind === "terminal" && !live.has(w.sid));

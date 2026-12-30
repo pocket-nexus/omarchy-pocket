@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "./companion-f9900.ts";
-import { hexes, phoshStyle } from "./phosh-style.ts";
+import { FUZZEL_MARK, fuzzelStyle, hexes, phoshStyle } from "./phosh-style.ts";
 import { dark, isLight, parseDevices, phoneApps, themes, userDir } from "./f9900.ts";
 
 // `pactl list sinks` and `sources` as the phone's PulseAudio 14 prints them
@@ -122,6 +122,10 @@ test("a theme's colours on the phone's lock and bars", () => {
   expect(css).toContain("@define-color phosh_bg_color #1a1b26;");
   expect(css).toContain("border: 3px solid #040506;");
   expect(phoshStyle(colors, "", "file:///a%20b.jpg")).toContain('#1a1b26 url("file:///a%20b.jpg") center / cover no-repeat;');
+  const launcher = fuzzelStyle(colors, "/etc/xdg/fuzzel/fuzzel.ini");
+  expect(launcher.startsWith(`${FUZZEL_MARK}\n[main]\ninclude=/etc/xdg/fuzzel/fuzzel.ini\nfont=`)).toBe(true);
+  expect(launcher).toContain("\nborder=7aa2f7ff\n");
+  for (const text of [launcher, fuzzelStyle("")]) expect(text).not.toMatch(/undefined|null|NaN|#[0-9a-f]{6}/);
   // a theme with next to nothing in it still gives a whole sheet
   for (const sheet of [css, phoshStyle("")]) {
     expect(sheet).not.toMatch(/undefined|null|NaN/);

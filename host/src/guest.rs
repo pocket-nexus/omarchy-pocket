@@ -119,9 +119,20 @@ pub struct BridgedGuest {
     /// `omarchyBridge.trackball()`: what a pointing device did since the last
     /// call, [dx, dy, wheel, buttons] (the uConsole's trackball, uconsole.rs)
     trackball: Option<Rc<dyn Fn() -> [i32; 4]>>,
-    /// `omarchyBridge.phoneApp(id)`: brings one of the phone's own apps to the
-    /// front, or the shell with 0 (the f9900's, window.rs)
-    phone_app: Option<Rc<dyn Fn(u32)>>,
+    phone: Option<Phone>,
+}
+
+/// What the shell does about the phone's own apps (the f9900's, window.rs).
+#[derive(Clone)]
+#[allow(dead_code)] // the f9900's
+pub struct Phone {
+    /// `omarchyBridge.phoneApp(id)`: brings one to the front, or the shell with 0
+    pub raise: Rc<dyn Fn(u32)>,
+    /// `omarchyBridge.phoneAppClose()`: closes the one in front
+    pub close: Rc<dyn Fn()>,
+    /// `omarchyBridge.places`, `keepPlaces(text)`: where things are on the
+    /// workspaces, a text of the shell's that outlives it, but not the phone's session
+    pub places: PathBuf,
 }
 
 const TEXTURE_MAX: usize = 512;
@@ -148,7 +159,7 @@ fn load_texture(ops: &OpContext, path: &str, w: usize, h: usize) -> i64 {
 
 impl BridgedGuest {
     pub fn new(bridge: Rc<RefCell<Bridge>>, traffic: Traffic, profile: ProfileRequest, children: children::Shared, net: net::Shared) -> Self {
-        Self { inner: RquickjsGuest::default(), bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None, phone_app: None }
+        Self { inner: RquickjsGuest::default(), bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None, phone: None }
     }
 
     /// The device's provider of PocketJS's system.wifi (system.rs).
@@ -162,10 +173,9 @@ impl BridgedGuest {
         self.trackball = Some(take);
     }
 
-    /// The way to bring a phone's own app to the front: `omarchyBridge.phoneApp(id)`.
     #[allow(dead_code)] // the f9900's
-    pub fn set_phone_app(&mut self, raise: Rc<dyn Fn(u32)>) {
-        self.phone_app = Some(raise);
+    pub fn set_phone(&mut self, phone: Phone) {
+        self.phone = Some(phone);
     }
 
     /// Lines the platform hands the shell as if the daemon had sent them,
@@ -253,8 +263,18 @@ impl BridgedGuest {
             if let Some(take) = self.trackball.clone() {
                 object.set("trackball", Function::new(ctx.clone(), move || take().to_vec())?)?;
             }
-            if let Some(raise) = self.phone_app.clone() {
+            if let Some(Phone { raise, close, places }) = self.phone.clone() {
                 object.set("phoneApp", Function::new(ctx.clone(), move |id: u32| raise(id))?)?;
+                object.set("phoneAppClose", Function::new(ctx.clone(), move || close())?)?;
+                object.set("places", std::fs::read_to_string(&places).unwrap_or_default())?;
+                object.set(
+                    "keepPlaces",
+                    Function::new(ctx.clone(), move |text: String| {
+                        if let Err(error) = std::fs::write(&places, text) {
+                            eprintln!("omarchy-pocket-host: {}: {error}", places.display());
+                        }
+                    })?,
+                )?;
             }
             ctx.globals().set("omarchyBridge", object)?;
             match &self.wifi {

@@ -16,7 +16,21 @@ The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keep
 | Swipe sideways | the next workspace |
 | Back | up one level, or closes the panel |
 
-The phone's own apps open under Omarchy's bar and **stay on the workspace they opened on**. Tap another number to leave an app, and its number to come back to it. The number of the workspace shown goes to the next app there. Any other tap on the bar brings Omarchy to the front, with the panel or menu it opens; so does a swipe up from the bottom edge. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
+The phone's own apps open under Omarchy's bar and **stay on the workspace they opened on**. Tap another number to leave an app, and its number to come back to it. The number of the workspace shown goes to the next app there. Any other tap on the bar brings Omarchy to the front, with the panel or menu it opens; so does a swipe up from the bottom edge. Closing that panel or menu brings the app back. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
+
+These keys work over an app too:
+
+| Input | What it does over an app |
+|---|---|
+| Phone + 1 to 5 (each digit with the ALT key) | that workspace; the one shown goes to its next app |
+| Phone + Left, Right | the workspace beside |
+| the same with sym | takes the app along |
+| Phone + W or Q | closes the app |
+| Phone + Space | the menu |
+| Phone + K | the key list |
+| Phone + trackpad click | the next open window |
+
+All other keys with Phone reach the app as Alt, for example Alt + Enter in a terminal. A tap on the Phone key alone does nothing over an app.
 
 In a terminal or over ssh:
 
@@ -45,9 +59,9 @@ The build needs zig and cargo-zigbuild, ImageMagick and xz. `install` copies onl
 
 `50-omarchy.conf` has the user's service manager start Phosh through `f9900/phosh/omarchy-phosh`, which adds three things:
 
-- **The library** `omarchy-phosh.c`. Whatever opens Phosh's home (a swipe up, the last app closing) folds it again and brings Omarchy to the front. While Omarchy runs, Phosh's top bar lies under everything and keeps Omarchy's bar free above the apps; it comes up only for Notifications. While Omarchy is in front, the bar at the bottom lies under it too, or a touch at the screen's edge would draw it over Omarchy. It also opens apps for the menu, through Phosh's own launcher: an app started from outside may not bring its window to the front, so one already open would stay behind Omarchy.
+- **The library** `omarchy-phosh.c`. Whatever opens Phosh's home (a swipe up, the last app closing) folds it again and brings Omarchy to the front. While Omarchy runs, Phosh's top bar lies under everything and keeps Omarchy's bar free above the apps; it comes up only for Notifications. While Omarchy is in front, the bar at the bottom lies under it too, or a touch at the screen's edge would draw it over Omarchy. Over an app it is there to swipe up from, but shows no line and takes no room. While an app is in front, the library asks the compositor for the keys above and passes them to Omarchy's shell. It also opens apps for the menu, through Phosh's own launcher: an app started from outside may not bring its window to the front, so one already open would stay behind Omarchy.
 - **The lock screen** `lockscreen.ui`, laid out as Omarchy's. It has every id and handler of Phosh 0.49's own, so the password check is Phosh's.
-- **The colours** of the current theme (`daemon/phosh-style.ts`), which change with it.
+- **The colours** of the current theme (`daemon/phosh-style.ts`), which change with it. Notifications and the quick launcher (ALT + Space) wear them too; a `~/.config/fuzzel/fuzzel.ini` of your own is left alone.
 
 A Phosh that cannot start is a phone without a lock. So the starter goes back to plain Phosh when a part is missing, or at the third start within a minute. With no Omarchy window for 20 seconds, Phosh's own home screen shows.
 
@@ -57,7 +71,7 @@ A Phosh that cannot start is a phone without a lock. So the starter goes back to
 - **Daemon**: `daemon/f9900.ts` reads sound through `pactl`, brightness from gnome-settings-daemon and the signal from ModemManager (read only).
 - **Menu**: `shell/src/phone-menu.ts` keeps the rows that work here. Omarchy's Install, Remove and Update need pacman, and its Hyprland settings need Hyprland.
 - **Bar over apps**: `host/src/window/bar.rs`. An app covers Omarchy's window, so the host shows the top of its picture once more, in a layer above the apps.
-- **Apps on workspaces**: `host/src/window/apps.rs` follows the phone's windows, and `shell/src/phone-apps.ts` gives each app its workspace. After a restart of Omarchy, the apps still open are all on the first one.
+- **Apps on workspaces**: `host/src/window/apps.rs` follows the phone's windows, and `shell/src/phone-apps.ts` gives each app its workspace. The apps and terminals still open after a restart of Omarchy come back to theirs (`places.json` in the runtime directory).
 - **Open apps**: `host/src/toplevels.rs` lists, focuses and closes the phone's windows (`f9900-omarchy --windows`).
 - **Commands**: `f9900/bin` and `daemon/f9900-cli.ts` stand in for Omarchy's scripts.
 - **Applets**: Weather, Hacker News, Maps and GitHub. X, Spotify and the Store need service code that is not public; YouTube and Podcasts need ffmpeg.

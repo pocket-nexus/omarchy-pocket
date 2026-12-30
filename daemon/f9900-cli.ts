@@ -20,7 +20,7 @@ import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { OMARCHY_PATH, RUNTIME, shellPath } from "./paths.ts";
 import { backgrounds, isFile, isLight, paths, picturesIn, themes, userDir, writeAtomic } from "./f9900.ts";
-import { phoshStyle } from "./phosh-style.ts";
+import { FUZZEL_MARK, fuzzelStyle, phoshStyle } from "./phosh-style.ts";
 
 const HOME = process.env.HOME ?? "/home/f9900";
 const at = paths(HOME, OMARCHY_PATH);
@@ -91,6 +91,9 @@ function dress() {
   gsettings("org.gnome.desktop.background", "picture-uri", uri);
   gsettings("org.gnome.desktop.background", "picture-uri-dark", uri);
   gsettings("org.gnome.desktop.screensaver", "picture-uri", uri);
+  const [launcher, base] = [join(HOME, ".config/fuzzel/fuzzel.ini"), "/etc/xdg/fuzzel/fuzzel.ini"];
+  if (existsSync(launcher) && !read(launcher).startsWith(FUZZEL_MARK)) return;
+  writeAtomic(launcher, fuzzelStyle(read(join(themeDir(), "colors.toml")), isFile(base) ? base : ""));
 }
 
 async function setBackground(picture: string) {
@@ -113,8 +116,10 @@ async function setTheme(wanted: string) {
   if (picture) link(picture, join(at.current, "background"));
   // the phone's own apps go dark or light with it, unless the user turned that off
   if (!existsSync(join(at.toggles, "phone-colors-off"))) {
-    const scheme = isLight(read(join(dir, "colors.toml"))) ? "prefer-light" : "prefer-dark";
-    gsettings("org.gnome.desktop.interface", "color-scheme", scheme);
+    const light = isLight(read(join(dir, "colors.toml")));
+    gsettings("org.gnome.desktop.interface", "color-scheme", light ? "prefer-light" : "prefer-dark");
+    // GTK 3 apps go by the name of their theme
+    gsettings("org.gnome.desktop.interface", "gtk-theme", light ? "adw-gtk3" : "adw-gtk3-dark");
   }
   dress();
   await call(["omarchy.indicators", "refresh"]);

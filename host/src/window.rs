@@ -230,6 +230,12 @@ impl Window {
         }
     }
 
+    /// Closes the window of the phone's app in front.
+    pub fn close_front(&mut self) {
+        self.events.bar.touched = None;
+        self.events.apps.close_front();
+    }
+
     /// What changed about the phone's apps, as a line for the shell (window/apps.rs).
     pub fn news(&mut self) -> Option<String> {
         self.events.apps.news()
@@ -405,8 +411,10 @@ impl Dispatch<WlKeyboard, ()> for Events {
             wl_keyboard::Event::Leave { .. } => seat.release_keys(),
             // the phone is unlocked, or another app has gone. The compositor drops
             // the wish of a window without the focus, as every one is under the lock
-            wl_keyboard::Event::Enter { .. } if state.configured && !state.fullscreen => {
-                if let Some(toplevel) = &state.toplevel {
+            wl_keyboard::Event::Enter { keys, .. } => {
+                // an array of native u32s
+                seat.enter(keys.chunks_exact(4).map(|k| u32::from_ne_bytes([k[0], k[1], k[2], k[3]])));
+                if let (true, false, Some(toplevel)) = (state.configured, state.fullscreen, &state.toplevel) {
                     toplevel.set_fullscreen(None);
                 }
             }

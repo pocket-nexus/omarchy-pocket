@@ -6,7 +6,7 @@ import { PhoneApps } from "../src/phone-apps.ts";
 const CALLS = 1;
 const CHATS = 2;
 
-function phone() {
+function phone(kept: [string, number][] = [], names: Record<number, string> = {}) {
   let ws = 0;
   let own: number[] = [];
   let timers: (() => void)[] = [];
@@ -19,8 +19,11 @@ function phone() {
     raise: (app) => void asked.push(app),
     later: (_, then) => void timers.push(then),
     changed: () => {},
-  });
-  const report = () => apps.report({ open: stack.filter((app) => app).sort(), front: stack.at(-1)! });
+  }, kept);
+  const report = () => {
+    const open = stack.filter((app) => app).sort();
+    apps.report({ open, names: open.map((app) => names[app] ?? `app${app}`), front: stack.at(-1)! });
+  };
   const forward = (app: number) => {
     if (stack.includes(app)) stack.splice(stack.indexOf(app), 1);
     stack.push(app);
@@ -163,6 +166,100 @@ test("the lock changes nothing", () => {
   const p = phone();
   p.to(1);
   p.forward(CALLS);
-  p.apps.report({ open: [CALLS], front: null });
+  p.apps.report({ names: [], open: [CALLS], front: null });
   expect([p.apps.front, p.ws()]).toEqual([CALLS, 1]);
+});
+
+test("a card over an app gives way to it again", () => {
+  const p = phone();
+  p.forward(CALLS);
+  p.apps.cover();
+  p.settle();
+  expect(p.front()).toBe(0);
+  p.apps.uncover();
+  p.settle();
+  expect(p.front()).toBe(CALLS);
+  // closed before the shell was even in front
+  p.apps.cover();
+  p.apps.uncover();
+  p.settle();
+  expect(p.front()).toBe(CALLS);
+});
+
+test("a card opened from the shell itself leaves the shell in front", () => {
+  const p = phone();
+  p.forward(CALLS);
+  p.apps.raise(0);
+  p.settle();
+  p.apps.cover();
+  p.apps.uncover();
+  expect(p.asked).toEqual([]);
+  expect(p.front()).toBe(0);
+});
+
+test("what a card put in front stays there", () => {
+  const p = phone();
+  const cover = () => {
+    p.forward(CALLS);
+    p.apps.cover();
+    p.settle();
+  };
+  // another app
+  cover();
+  p.forward(CHATS);
+  p.apps.uncover();
+  p.settle();
+  expect(p.front()).toBe(CHATS);
+  // a window of the shell's, also one that opens once the app is back
+  cover();
+  p.apps.opened();
+  p.apps.uncover();
+  p.settle();
+  expect(p.front()).toBe(0);
+  p.forward(CALLS);
+  p.apps.opened();
+  p.settle();
+  expect(p.front()).toBe(0);
+  // another workspace
+  cover();
+  p.to(3);
+  p.apps.uncover();
+  p.settle();
+  expect(p.front()).toBe(0);
+  p.to(0);
+  // an app that closed meanwhile
+  cover();
+  p.close(CALLS);
+  p.apps.uncover();
+  p.settle();
+  expect(p.front()).not.toBe(CALLS);
+});
+
+test("an app goes to another workspace with the user", () => {
+  const p = phone();
+  p.forward(CALLS);
+  p.apps.carry(2);
+  expect(p.ws()).toBe(2);
+  expect(p.front()).toBe(CALLS);
+  p.to(0);
+  expect(p.front()).toBe(0);
+  p.to(2);
+  expect(p.front()).toBe(CALLS);
+});
+
+test("the apps are where they were after the shell starts anew", () => {
+  const names = { 1: "calls", 2: "chats", 3: "chats", 4: "chats" };
+  const p = phone([["chats", 3], ["calls", 1], ["chats", 4]], names);
+  for (const app of [1, 2, 3]) p.forward(app);
+  expect([1, 2, 3].map((app) => p.apps.places.get(app))).toEqual([1, 3, 4]);
+  expect(p.apps.keep()).toEqual([["calls", 1], ["chats", 3], ["chats", 4]]);
+  // the last to come forward is the one shown
+  expect(p.ws()).toBe(4);
+  p.forward(4);
+  expect(p.apps.places.get(4)).toBe(4);
+  // later ones are new
+  const q = phone([["calls", 1]], names);
+  q.time();
+  q.forward(1);
+  expect(q.apps.places.get(1)).toBe(0);
 });

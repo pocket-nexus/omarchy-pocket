@@ -398,8 +398,12 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     // the phone's own apps lie on the shell's workspaces
     #[cfg(all(target_os = "linux", feature = "wayland"))]
     if let Some(window) = &window {
-        let (raised, told) = (window.clone(), window.clone());
-        guest.set_phone_app(std::rc::Rc::new(move |id| raised.borrow_mut().raise(id)));
+        let (raised, closed, told) = (window.clone(), window.clone(), window.clone());
+        guest.set_phone(guest::Phone {
+            raise: std::rc::Rc::new(move |id| raised.borrow_mut().raise(id)),
+            close: std::rc::Rc::new(move || closed.borrow_mut().close_front()),
+            places: default_bridge().with_file_name("places.json"),
+        });
         guest.set_injected(Box::new(move || told.borrow_mut().news().into_iter().collect()));
     }
     runtime.set_guest(Box::new(guest)).map_err(error)?;
