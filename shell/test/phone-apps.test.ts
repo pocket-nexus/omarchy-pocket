@@ -106,6 +106,60 @@ test("the shell over an app stays there, and the number brings the app back", ()
   expect(p.front()).toBe(CALLS);
 });
 
+test("a workspace comes back with what was in front on it, an app or the shell's window", () => {
+  const p = phone();
+  p.tiles([0]);
+  p.forward(CALLS);
+  p.to(1);
+  p.to(0);
+  expect(p.front()).toBe(CALLS);
+  p.again(); // to the shell's window
+  p.to(1);
+  p.to(0);
+  expect(p.front()).toBe(0);
+  p.again();
+  p.to(1);
+  p.to(0);
+  expect(p.front()).toBe(CALLS);
+  // its window closed meanwhile: the bare shell gives way
+  p.again();
+  p.to(1);
+  p.tiles([]);
+  p.to(0);
+  expect(p.front()).toBe(CALLS);
+});
+
+test("a window the menu opened over an app is what its workspace comes back with", () => {
+  const p = phone();
+  p.tiles([0]);
+  p.forward(CALLS);
+  p.apps.cover();
+  p.settle();
+  p.to(1); // the menu alone does not count
+  p.to(0);
+  expect(p.front()).toBe(CALLS);
+  p.apps.cover();
+  p.settle();
+  p.apps.opened();
+  p.apps.uncover();
+  p.settle();
+  p.to(1);
+  p.to(0);
+  expect(p.front()).toBe(0);
+});
+
+test("an app taken to a workspace is in front there, whatever was", () => {
+  const p = phone();
+  p.tiles([0, 1]);
+  p.to(1);
+  p.forward(0);
+  p.to(0);
+  p.forward(CALLS);
+  p.apps.carry(1);
+  p.to(1);
+  expect([p.front(), p.ws()]).toEqual([CALLS, 1]);
+});
+
 test("the number goes round the workspace's apps and the shell's windows", () => {
   const p = phone();
   p.forward(CALLS);

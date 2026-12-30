@@ -11,6 +11,8 @@
 //   - while Omarchy's window is in front Phosh's home bar lies under it too,
 //     so a touch at the screen's edge no longer draws it over Omarchy. Over a
 //     phone app it is there to swipe up from, unseen, and takes no room;
+//   - swipes on Phosh's bars are found here, not by the compositor, which a
+//     quick slanted one crashed, and the whole session with it (`swipes`);
 //   - over a phone app the Phone key with a key of `shortcuts` below is
 //     Omarchy's SUPER with that key, and goes to its shell. Its other keys
 //     stay the app's own Alt: Enter, B and F are a terminal's;
@@ -40,6 +42,8 @@
 #define BAR 52
 #define PHOSH_BAR 32
 #define PHOSH_HOME_BAR 15
+/** How far a finger goes from a bar for a swipe, in pixels: 2.6 mm. */
+#define SWIPE 32
 /** Omarchy's shell as commands reach it, in the runtime directory (daemon/paths.ts). */
 #define SHELL_SOCKET "omarchy-shell-f9900.sock"
 /** How long the shell has to answer a shortcut before its window comes to the front regardless. */
@@ -86,6 +90,10 @@ extern Object gtk_css_provider_new(void);
 extern int gtk_css_provider_load_from_path(Object, const char *, void **error);
 extern void gtk_style_context_add_provider_for_screen(Object screen, Object provider, unsigned priority);
 extern Object gtk_widget_get_window(Object);
+extern Object gtk_gesture_drag_new(Object widget);
+extern int gtk_gesture_drag_get_start_point(Object, double *x, double *y);
+extern int gtk_gesture_set_state(Object, int state);
+extern void gtk_event_controller_set_propagation_phase(Object, int phase);
 extern Object gdk_display_get_default(void);
 extern Object gdk_display_get_default_seat(Object);
 extern Object gdk_screen_get_default(void);
@@ -298,6 +306,55 @@ static void take_keys(bool take) {
   g_action_map_add_action_entries(keys, entries, SHORTCUTS, NULL);
 }
 
+// ---- swipes -----------------------------------------------------------------
+
+/**
+ * phoc 0.47 reads a touch it has just freed when a finger leaves a bar at more
+ * than 1500 pixels a second without having dragged it, which is what a short or
+ * slanted swipe does (phoc_cursor_handle_touch_up after on_swipe). It looks at
+ * one thing first, whether the finger is on the part of the bar to drag it by.
+ * So that part goes where no finger is, and the bars hear the swipes themselves.
+ */
+static int grip[SURFACES]; // where Phosh wants it: the panel's from here down, the home screen's down to here
+static bool swiping;       // a finger is down, and has done nothing yet
+
+static void grip_changed(Object surface) {
+  int bar = surface == surfaces[HOME] ? HOME : PANEL, nowhere = bar == HOME ? 0 : 1 << 20;
+  int now = number(surface, "drag-handle");
+  if (now == nowhere) return;
+  grip[bar] = now;
+  g_object_set(surface, "drag-handle", nowhere, NULL); // sent with what Phosh is about to commit
+}
+
+static void swipe_begins(Object gesture, double x, double y, void *_) {
+  swiping = true;
+}
+
+static void swipe(Object gesture, double x, double y, void *slot) {
+  Object surface = *(Object *)slot;
+  double from_x, from_y, up = -y, across = x < 0 ? -x : x;
+  if (!swiping || !surface || (y < 0 ? up : y) < SWIPE || across > (y < 0 ? up : y)) return;
+  swiping = false;
+  if (!gtk_gesture_drag_get_start_point(gesture, &from_x, &from_y)) return;
+  bool home = slot == &surfaces[HOME], folded = number(surface, "state") == FOLDED;
+  if (home ? from_y >= grip[HOME] : from_y <= grip[PANEL]) return;
+  if ((home ? up > 0 : y > 0) != folded) return; // away from its edge opens it, back closes it
+  gtk_gesture_set_state(gesture, 1 /* CLAIMED */);
+  if (!home) g_signal_emit_by_name(surface, "activated"); // as a click on Phosh's top bar
+  else if (folded && omarchy) bring_omarchy();
+  else g_object_set(surface, "state", folded ? UNFOLDED : FOLDED, NULL);
+}
+
+static void hear_swipes(int bar) {
+  Object gesture = gtk_gesture_drag_new(surfaces[bar]); // goes with the bar, which is never unmade but with Phosh's screen
+  gtk_event_controller_set_propagation_phase(gesture, 1 /* CAPTURE */);
+  g_signal_connect_data(gesture, "drag-begin", (void (*)(void))swipe_begins, NULL, NULL, 0);
+  g_signal_connect_data(gesture, "drag-update", (void (*)(void))swipe, &surfaces[bar], NULL, 0);
+  g_signal_connect_data(surfaces[bar], "notify::drag-handle", (void (*)(void))grip_changed, NULL, NULL, 0);
+  grip_changed(surfaces[bar]);
+  commit(surfaces[bar]);
+}
+
 // ---- the panel, pulled down from Omarchy ------------------------------------
 
 static int pull_failed(void *_) {
@@ -455,6 +512,7 @@ static int find_surfaces(void *_) {
       g_signal_connect_data(l->data, "notify::layer", (void (*)(void))arrange_soon, NULL, NULL, 0);
       if (i == HOME) g_signal_connect_data(l->data, "notify::state", (void (*)(void))home_changed, NULL, NULL, 0);
       if (i == PANEL) g_signal_connect_data(l->data, "notify::state", (void (*)(void))panel_changed, NULL, NULL, 0);
+      if (i == HOME || i == PANEL) hear_swipes(i);
       break;
     }
     missing |= !surfaces[i];

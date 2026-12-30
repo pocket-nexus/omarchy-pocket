@@ -2,7 +2,8 @@
 // of the phone's desktop, over the shell's, so no layout holds it: it only has
 // a workspace, the one shown when it opened. As with any window in Omarchy
 //
-//   going to a workspace   shows the app used last on it; without one, the shell
+//   going to a workspace   shows what was in front there last, an app or the
+//                          shell's own windows; the bare shell gives way to an app
 //   an app coming forward  (from the menu, a call) goes to its workspace
 //   an app closing         stays on the workspace, with the app used before it
 //   SUPER + Shift + 1-5    takes the app in front along
@@ -46,6 +47,8 @@ export class PhoneApps {
   raises = 0;
   /** apps by their last use, the latest last */
   private recent: number[] = [];
+  /** what was in front on each workspace when it was last shown */
+  private fore = new Map<number, number>();
   private asked: number | null = null;
   private last: Report | null = null;
   private names = new Map<number, string>();
@@ -79,8 +82,10 @@ export class PhoneApps {
 
   /** Brings forward what the current workspace shows. */
   show() {
-    const here = this.recent.filter((app) => this.places.get(app) === this.desk.current());
-    this.raise(here.at(-1) ?? this.on(this.desk.current()).at(-1) ?? 0);
+    const ws = this.desk.current();
+    if (this.fore.get(ws) === 0 && this.desk.own(ws)) return this.raise(0);
+    const here = this.recent.filter((app) => this.places.get(app) === ws);
+    this.raise(here.at(-1) ?? this.on(ws).at(-1) ?? 0);
   }
 
   /** The current workspace's next app, and the shell's own windows there after the last. */
@@ -109,6 +114,7 @@ export class PhoneApps {
   carry(ws: number) {
     if (!this.places.has(this.front) || ws === this.places.get(this.front)) return;
     this.places.set(this.front, ws);
+    this.fore.set(ws, this.front);
     this.desk.go(ws);
     this.desk.changed();
   }
@@ -137,6 +143,7 @@ export class PhoneApps {
   /** A new window of the shell's: it is in front, as any new window is. */
   opened() {
     this.under = null;
+    this.fore.set(this.desk.current(), 0);
     if (this.front) this.raise(0);
   }
 
@@ -158,9 +165,14 @@ export class PhoneApps {
   private arrive(app: number) {
     const came = app !== this.front;
     this.front = app;
-    if (!app) return;
+    if (!app) {
+      // under a card it is still the app's place
+      if (!this.under) this.fore.set(this.desk.current(), 0);
+      return;
+    }
     this.recent = [...this.recent.filter((other) => other !== app), app];
     const ws = this.places.get(app);
+    if (ws !== undefined) this.fore.set(ws, app);
     if (came && ws !== undefined && ws !== this.desk.current()) this.desk.go(ws);
   }
 }
