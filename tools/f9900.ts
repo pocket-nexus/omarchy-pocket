@@ -7,6 +7,7 @@
 //   bun tools/f9900.ts build [part...]      host, shell, daemon, themes, applets, phosh (all of them at once)
 //   bun tools/f9900.ts bun <version>        the official Bun for the phone, checked against its release's sums
 //   bun tools/f9900.ts install <ssh-host>   copy what changed and make it the default desktop
+//                                           (--copy-only: only bring the files over; the next install is then quick)
 //   bun tools/f9900.ts remove <ssh-host>    take it off again; the phone's own home screen is back
 //
 // Output goes to .cache/f9900. The cross build needs zig and cargo-zigbuild;
@@ -200,7 +201,7 @@ function stage(home: string): string {
   return dir;
 }
 
-async function install(ssh: string, enable: boolean) {
+async function install(ssh: string, enable: boolean, copyOnly = false) {
   const home = (await $`ssh ${ssh} pwd`.text()).trim();
   const dir = stage(home);
   if (!existsSync(join(THEMES, "themes"))) throw new Error("no themes; run: bun tools/f9900.ts build themes");
@@ -215,17 +216,27 @@ async function install(ssh: string, enable: boolean) {
   writeFileSync(list, changed.join("\n") + "\n");
   console.log(`f9900: ${changed.filter((f) => real.has(f)).length} of ${real.size} files to copy`);
   const archive = join(OUT, "install.tar.xz");
-  await $`COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 -cf - -T ${list} | xz -T0 -6 > ${archive}`.cwd(dir);
+  // the same files again: the same archive, for a copy that broke off to go on
+  const made = join(OUT, "install.sums");
+  const what = [...changed, ...sums.filter((l) => there.has(l.slice(66)))].join("\n");
+  if (!existsSync(archive) || !existsSync(made) || readFileSync(made, "utf8") !== what) {
+    await $`COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 -cf - -T ${list} | xz -T0 -6 > ${archive}`.cwd(dir);
+    writeFileSync(made, what);
+  }
   const sum = new Bun.CryptoHasher("sha256").update(readFileSync(archive)).digest("hex");
   // resumes where a dropped connection left it
   const cache = `.cache/omarchy-pocket-install/${sum.slice(0, 16)}.tar.xz`;
-  await $`ssh ${ssh} mkdir -p .cache/omarchy-pocket-install`;
+  const size = statSync(archive).size;
   for (let attempt = 0; ; attempt++) {
-    const have = Number((await $`ssh ${ssh} ${`stat -c %s ${cache} 2>/dev/null || echo 0`}`.nothrow().text()).trim() || 0);
-    if (have >= statSync(archive).size) break;
-    if (attempt === 8) throw new Error("the copy kept breaking off; run install again to go on");
-    await $`tail -c +${have + 1} ${archive} | ssh -o ServerAliveInterval=15 ${ssh} ${`cat >> ${cache}`}`.nothrow();
+    // what a broken connection still wrote may overlap: whole means the right sum too
+    const state = await $`ssh -o ConnectTimeout=15 ${ssh} ${`f=${cache}; [ -e $f ] || { echo 0; exit; }; n=$(stat -c %s $f); if [ $n -ge ${size} ]; then echo '${sum}  '$f | sha256sum --status -c - && echo whole || { rm $f; echo 0; }; else echo $n; fi`}`.nothrow().text();
+    if (state.trim() === "whole") break;
+    if (attempt === 12) throw new Error("the copy kept breaking off; run install again to go on");
+    if (!state.trim()) continue; // no connection
+    const have = Number(state);
+    await $`tail -c +${have + 1} ${archive} | ssh -o ConnectTimeout=15 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 ${ssh} ${`mkdir -p .cache/omarchy-pocket-install && touch ${cache} && truncate -s ${have} ${cache} && cat >> ${cache}`}`.nothrow();
   }
+  if (copyOnly) return;
   const session = `${HOME}/bin/omarchy-pocket-session`;
   // the running shell keeps its open files: new ones are written beside them and moved over
   const script = `set -e
@@ -252,7 +263,7 @@ const need = () => args[0] ?? (console.error(`f9900.ts ${command}: which?`), pro
 if (command === "libs") await libs(need());
 else if (command === "build") await Promise.all((args.length ? args : Object.keys(PARTS)).map((part) => (PARTS[part] ?? (() => Promise.reject(new Error(`no part ${part}; one of ${Object.keys(PARTS).join(", ")}`))))()));
 else if (command === "bun") await bun(need());
-else if (command === "install") await install(need(), !args.includes("--files-only"));
+else if (command === "install") await install(need(), !args.includes("--files-only"), args.includes("--copy-only"));
 else if (command === "remove") await remove(need());
 else {
   console.error(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 21).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
