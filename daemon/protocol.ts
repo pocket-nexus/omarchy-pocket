@@ -449,8 +449,8 @@ export interface PhoneState {
   emergency: string[];
   /** ISO country of the SIM, for how numbers are written */
   country: string;
-  /** why there are no messages or no call list; "" when there are */
-  problem: { messages: string; calls: string };
+  /** why there are no messages, no call list or no contacts; "" when there are */
+  problem: { messages: string; calls: string; contacts: string };
 }
 
 export type MessageState = "received" | "sending" | "sent" | "delivered" | "failed";

@@ -253,7 +253,7 @@ describe.skipIf(!dbusDaemon())("on the simulated phone", () => {
   });
 
   test("the line and the contacts", async () => {
-    expect(phone).toMatchObject({ line: { status: "ready", operator: "Example Mobile", signal: 72 }, calls: [], country: "CN", problem: { messages: "", calls: "" } });
+    expect(phone).toMatchObject({ line: { status: "ready", operator: "Example Mobile", signal: 72 }, calls: [], country: "CN", problem: { messages: "", calls: "", contacts: "" } });
     expect(phone.emergency).toContain("110");
     expect(await ask<Contact[]>({ method: "contacts" })).toHaveLength(CONTACTS.length);
   });
@@ -459,6 +459,15 @@ describe.skipIf(!dbusDaemon())("on the simulated phone", () => {
     await ask({ method: "contactDelete", contact: added.id });
     expect(await ask<Contact[]>({ method: "contacts" })).toHaveLength(CONTACTS.length);
     await expect(ask({ method: "contactSave", name: "Nobody", numbers: [] })).rejects.toThrow("a number");
+  });
+
+  test("a phone whose address book is off says so, and has it back once it is on", async () => {
+    await sim.book(false);
+    await expect(ask({ method: "contacts" })).rejects.toThrow("not provided");
+    expect(phone.problem.contacts).toBe("The address book is switched off on this phone");
+    await sim.book(true);
+    expect(await ask<Contact[]>({ method: "contacts" })).toHaveLength(CONTACTS.length);
+    expect(phone.problem.contacts).toBe("");
   });
 
   test("Chinese input goes through the phone's input method", async () => {

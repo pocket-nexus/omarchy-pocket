@@ -98,7 +98,7 @@ export class Telephony {
   private readonly fcitx: Fcitx;
   private history: History | null = null;
   private records: Records | null = null;
-  private readonly problem = { messages: "", calls: "" };
+  private readonly problem = { messages: "", calls: "", contacts: "" };
   private readonly calls = new Map<string, Live>();
   /** names by number (numberKey) */
   private names = new Map<string, string>();
@@ -153,7 +153,7 @@ export class Telephony {
     }
     // each does without the others: a phone without contacts still calls
     const failed = (what: string) => (error: unknown) => this.o.log(`${what}:`, message(error));
-    await Promise.all([this.desktop.start().catch(failed("desktop")), this.sound.start().catch(failed("sound")), this.modem.start().catch(failed("modem")), this.contacts.load().catch(failed("contacts"))]);
+    await Promise.all([this.desktop.start().catch(failed("desktop")), this.sound.start().catch(failed("sound")), this.modem.start().catch(failed("modem")), this.readContacts().catch(() => {})]);
   }
 
   close() {
@@ -217,6 +217,24 @@ export class Telephony {
 
   private nameNumbers() {
     this.names = new Map(this.contacts.known().flatMap((c) => c.numbers.map((n) => [numberKey(n.number, this.country), c.name] as const)));
+  }
+
+  /** Reads the contacts; why there are none is told once, not at every look. */
+  private async readContacts(): Promise<Contact[]> {
+    let why = "";
+    try {
+      return await this.contacts.load();
+    } catch (error) {
+      why = message(error);
+      throw error;
+    } finally {
+      const problem = / is masked|was not provided/.test(why) ? "The address book is switched off on this phone" : why;
+      if (problem !== this.problem.contacts) {
+        this.problem.contacts = problem;
+        if (why) this.o.log("contacts:", why);
+        this.publish();
+      }
+    }
   }
 
   private contactsChanged() {
@@ -598,7 +616,7 @@ export class Telephony {
         await this.modem.ussdEnd();
         return null;
       case "contacts":
-        return this.contacts.load() satisfies Promise<Contact[]>;
+        return this.readContacts();
       case "contactSave": {
         const numbers = request.numbers.filter((n) => dialable(n.number));
         if (!request.name.trim() || !numbers.length) throw new Error("A contact has a name and a number");

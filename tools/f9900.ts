@@ -90,12 +90,15 @@ async function daemon() {
   const built = await Bun.build({
     entrypoints: [join(ROOT, "daemon", "main.ts")],
     target: "bun",
-    external: ["usocket", "x11"],
     plugins: [{
       name: "f9900",
       setup(build) {
         // the services behind the store's applets are not in the public repositories
         build.onResolve({ filter: /^\.\/companion\.ts$/ }, () => ({ path: join(ROOT, "daemon", "companion-f9900.ts") }));
+        // dbus-next does without these two. Left to be found on the phone, Bun
+        // fetches them from npm as the daemon starts, and no call comes through meanwhile.
+        build.onResolve({ filter: /^(usocket|x11)$/ }, ({ path }) => ({ path, namespace: "absent" }));
+        build.onLoad({ filter: /.*/, namespace: "absent" }, ({ path }) => ({ contents: `throw new Error("no ${path} here");`, loader: "js" }));
       },
     }],
   });

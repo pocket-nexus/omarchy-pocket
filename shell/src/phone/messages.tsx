@@ -26,7 +26,7 @@ import { panel, toggleInput } from "./input.ts";
 import {
   areaRows, Area, Badge, Button, Candidates, confirm, createScroll, Empty, Field, fieldKeys, HEAD_H, HeadButton, Icon, inputUp, INPUT_H, onto, Pane, readable, Rows, Rule, Sheet, soft, step, T, Trouble, troubleH, useZone, type Choice,
 } from "./kit.tsx";
-import { askNow, clockTime, contactOf, contacts, copy, country, dayName, dial, failed, follow, label, paste, phone, pretty, quoted, whenShort } from "./line.ts";
+import { askNow, clockTime, contactOf, contacts, contactsOff, copy, country, dayName, dial, failed, follow, label, paste, phone, pretty, quoted, whenShort } from "./line.ts";
 import { APPS } from "./open.ts";
 import { caretAt, findings, measure, wrap } from "./text.ts";
 
@@ -105,7 +105,7 @@ function threadChoices(t: Thread, inside: boolean): Choice[] {
   if (!t.group && dialable(number)) out.push({ icon: ICON.phone, label: `Call ${t.name || pretty(number)}`, run: () => dial(number) });
   if (inside && !t.group && t.kept !== "blocked") out.push({ icon: ICON.paste, label: "Paste", run: () => paste(draft.insert) });
   if (!t.group && dialable(number)) {
-    if (!contactOf(number)) out.push({ icon: ICON.addPerson, label: "Add to Contacts", run: () => APPS.addContact(number) });
+    if (!contactOf(number) && !contactsOff()) out.push({ icon: ICON.addPerson, label: "Add to Contacts", run: () => APPS.addContact(number) });
     out.push({ icon: ICON.copy, label: "Copy Number", run: () => copy(number, "Number") });
   }
   if (inside || !t.unread) out.push({ icon: ICON.unread, label: "Mark as Unread", run: () => (away(), void set(t.id, { unread: true })) });

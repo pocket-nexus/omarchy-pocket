@@ -47,6 +47,8 @@ export function trouble(): { icon: string; text: string; bad: boolean } | null {
   }
 }
 
+/** Why there is no address book to read or to write to, "" when there is one. */
+export const contactsOff = () => phone()?.problem.contacts ?? "";
 export function loadContacts(): Promise<void> {
   return request<Contact[]>({ method: "contacts" }).then((list) => void setContacts(list), () => {});
 }

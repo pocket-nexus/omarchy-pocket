@@ -21,7 +21,7 @@ import { dialable, keysAsNumber, numberKey, sameNumber } from "../../../daemon/t
 import { createEdit, type Edit } from "./edit.ts";
 import { ICON } from "./icons.ts";
 import { Badge, Button, Candidates, confirm, createScroll, Empty, Field, fieldKeys, HEAD_H, Icon, inputUp, INPUT_H, onto, Pane, PX, readable, Rows, Rule, Sheet, soft, step, T, Trouble, troubleH, useZone, type Choice } from "./kit.tsx";
-import { clockTime, contactOf, contacts, copy, country, dayName, dial, duration, failed, follow, label, loadContacts, looksDialable, nameOf, paste, phone, pretty } from "./line.ts";
+import { clockTime, contactOf, contacts, contactsOff, copy, country, dayName, dial, duration, failed, follow, label, loadContacts, looksDialable, nameOf, paste, phone, pretty } from "./line.ts";
 import { Keypad } from "./keypad.tsx";
 import { APPS } from "./open.ts";
 import { type Group, grouped } from "./recents.ts";
@@ -182,7 +182,7 @@ function WidePad(props: { w: number; h: number; top: number; focused: boolean })
         {(m) => <Guess x={x()} y={props.top + 36} w={w()} m={m()} />}
       </Show>
       <Button pane={pane} x={x()} y={end() - 92} w={third()} h={36} icon={ICON.message} size="lg" fill="lighter_background" off={!number()} tap={() => APPS.writeTo(number())} />
-      <Button pane={pane} x={x() + third() + 4} y={end() - 92} w={third()} h={36} icon={ICON.addPerson} size="lg" fill="lighter_background" off={!number() || !!contactOf(number())} tap={() => addContact(number())} />
+      <Button pane={pane} x={x() + third() + 4} y={end() - 92} w={third()} h={36} icon={ICON.addPerson} size="lg" fill="lighter_background" off={!number() || !!contactsOff() || !!contactOf(number())} tap={() => addContact(number())} />
       <Button pane={pane} x={x() + 2 * (third() + 4)} y={end() - 92} w={third()} h={36} icon={ICON.erase} size="lg" fill="lighter_background" off={!typed.chars().length} tap={() => typed.key("Backspace")} hold={() => typed.set("")} />
       <Button pane={pane} x={x()} y={end() - 50} w={w()} h={44} icon={ICON.phone} label="Call" size="lg" fill="green" tap={() => call()} />
     </>
@@ -233,7 +233,8 @@ function recordMenu(g: Group) {
   if (n) {
     rows.push({ icon: ICON.phone, label: `Call ${label(n)}`, run: () => dial(n, told) }, { icon: ICON.message, label: "Write a Message", run: () => APPS.writeTo(n) });
     const c = contactOf(n);
-    rows.push(c ? { icon: ICON.person, label: "Show Contact", run: () => showContact(c) } : { icon: ICON.addPerson, label: "Add to Contacts", run: () => addContact(n) });
+    if (c) rows.push({ icon: ICON.person, label: "Show Contact", run: () => showContact(c) });
+    else if (!contactsOff()) rows.push({ icon: ICON.addPerson, label: "Add to Contacts", run: () => addContact(n) });
     rows.push({ icon: ICON.copy, label: "Copy Number", run: () => copy(n, "Number") });
   }
   rows.push({ icon: ICON.remove, label: g.ids.length > 1 ? `Delete ${g.ids.length} Calls` : "Delete", tone: "red", run: () => void request({ method: "callDelete", records: g.ids }).catch(failed("Not deleted")) });
@@ -322,13 +323,22 @@ function PeoplePage(props: { w: number; h: number; focused: boolean }) {
   const scroll = createScroll(() => props.h - top() - (inputUp() ? INPUT_H : 0), () => people().length * PERSON);
   createEffect(on(person, (i) => scroll.show(i * PERSON, PERSON), { defer: true }));
   const wide = () => props.w >= 260;
+  const beside = () => (contactsOff() ? 0 : wide() ? 72 : 40);
+  // it may have been switched on since
+  if (untrack(contactsOff)) void loadContacts();
+  const none = () => {
+    if (search.chars().length && !contactsOff()) return { icon: ICON.people, title: "Nobody by that name", hint: "Back takes the search away" };
+    return contactsOff() ? { icon: ICON.error, title: "No contacts can be read", hint: contactsOff() } : { icon: ICON.people, title: "No contacts", hint: "Tap New to add one" };
+  };
   return (
     <>
       <Icon x={8} y={top() - 24} w={20} tint={soft()}>{ICON.search}</Icon>
-      <Field x={34} y={top() - 24} w={props.w - 42 - (wide() ? 72 : 40)} edit={search} hint={slim(props.w) ? "Search" : "Type to search"} focused={props.focused && search.chars().length > 0} />
-      <Button pane={pane} x={props.w - (wide() ? 72 : 40)} y={top() - HEAD_H} w={wide() ? 70 : 38} h={HEAD_H - 1} icon={ICON.addPerson} label={wide() ? "New" : ""} tint={readable("accent")} tap={() => addContact()} />
+      <Field x={34} y={top() - 24} w={props.w - 42 - beside()} edit={search} hint={slim(props.w) ? "Search" : "Type to search"} focused={props.focused && search.chars().length > 0} />
+      <Show when={!contactsOff()}>
+        <Button pane={pane} x={props.w - beside()} y={top() - HEAD_H} w={beside() - 2} h={HEAD_H - 1} icon={ICON.addPerson} label={wide() ? "New" : ""} tint={readable("accent")} tap={() => addContact()} />
+      </Show>
       <Rule y={top() - 1} w={props.w} />
-      <Show when={people().length} fallback={<Empty y={top()} w={props.w} h={props.h - top()} icon={ICON.people} title={search.chars().length ? "Nobody by that name" : "No contacts"} hint={search.chars().length ? "Back takes the search away" : "Tap New to add one"} />}>
+      <Show when={people().length} fallback={<Empty y={top()} w={props.w} h={props.h - top()} {...none()} tint={contactsOff() ? readable("red") : undefined} />}>
         <Rows pane={pane} y={top()} w={props.w} h={props.h - top()} rowH={PERSON} items={people} selected={person} scroll={scroll} pick={(i, x) => {
           setPerson(i);
           const c = people()[i]!;
@@ -566,7 +576,7 @@ const peopleKeys = fieldKeys(() => search, (name) => {
   if (name === "Up" || name === "Down") setPerson((i) => step(i, name === "Up" ? -1 : 1, people().length));
   else if (name === "Left") turnTab(-1);
   else if (name === "Enter" && people()[person()]) showContact(people()[person()]!);
-  else if (name === "Escape") addContact();
+  else if (name === "Escape" && !contactsOff()) addContact();
   else if (name === "Back") search.chars().length ? search.set("") : setTab("keypad");
 });
 const personKeys: KeySink = {

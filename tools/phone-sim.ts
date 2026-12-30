@@ -9,7 +9,7 @@
 //   bun tools/phone-sim.ts answer | hang    the other side answers, hangs up
 //   bun tools/phone-sim.ts text NUMBER TEXT a text comes in
 //   bun tools/phone-sim.ts fail N           the next N texts are refused by the network
-//   bun tools/phone-sim.ts sim | radio | network | service on|off
+//   bun tools/phone-sim.ts sim | radio | network | service | book on|off
 //   bun tools/phone-sim.ts log              what was asked of the phone so far
 //
 // It needs dbus-daemon: $DBUS_DAEMON, or the one on PATH.
@@ -265,6 +265,10 @@ export class PhoneSim {
   service(on: boolean) {
     return on ? this.system.own(MM) : this.system.raw.releaseName(MM);
   }
+  /** The address book's service, which some phones have switched off. */
+  book(on: boolean) {
+    return on ? this.session.own(`${EDS}.Sources5`) : this.session.raw.releaseName(`${EDS}.Sources5`);
+  }
 
   /** The user taps a notification, or one of its buttons. */
   tap(id: number, action = "default") {
@@ -430,6 +434,7 @@ export class PhoneSim {
       case "signal": this.signal(Number(rest[0])); break;
       case "sim": case "radio": case "network": this.set(name, on); break;
       case "service": await this.service(on); break;
+      case "book": await this.book(on); break;
       case "tap": this.tap([...this.notices.keys()].pop() ?? 0, rest[0]); break;
       case "notices": return JSON.stringify([...this.notices.values()], null, 1);
       case "log": return this.log.join("\n");
