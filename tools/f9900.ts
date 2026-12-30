@@ -201,15 +201,29 @@ function stage(home: string): string {
   return dir;
 }
 
+/** ssh that gives up on a connection that stands still, as the phone's Wi-Fi lets it when its screen is off. */
+const SSH = ["ssh", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3"];
+
+/** Runs a command that may run twice, until it did well over one connection that lasted to its end. */
+async function ask(ssh: string, command: string, input = ""): Promise<string> {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const out = await $`${SSH} ${ssh} ${`{ ${command}; } && echo && echo whole`} < ${new Response(input)}`.nothrow().text();
+    if (out.trimEnd().endsWith("whole")) return out.trimEnd().slice(0, -"whole".length).trim();
+  }
+  throw new Error(`${ssh}: no connection that lasts, or this fails there: ${command}`);
+}
+
 async function install(ssh: string, enable: boolean, copyOnly = false) {
-  const home = (await $`ssh ${ssh} pwd`.text()).trim();
+  const home = await ask(ssh, "pwd");
   const dir = stage(home);
   if (!existsSync(join(THEMES, "themes"))) throw new Error("no themes; run: bun tools/f9900.ts build themes");
   await $`cp -R ${THEMES} ${join(dir, HOME, "omarchy")}`;
   // only what differs from the phone's files crosses its slow link
   const files = (await $`find . \( -type f -o -type l \) -print`.cwd(dir).text()).trim().split("\n");
   const sums = (await $`find . -type f -print0 | xargs -0 shasum -a 256`.cwd(dir).text()).trim().split("\n");
-  const there = new Set((await $`ssh ${ssh} ${"sha256sum --quiet -c - 2>/dev/null | sed -n 's/: FAILED.*//p'"} < ${new Response(sums.join("\n") + "\n")}`.nothrow().text()).trim().split("\n"));
+  // compressed: a longer list is one more chance for the connection to break
+  const list64 = Buffer.from(Bun.gzipSync(sums.join("\n") + "\n")).toString("base64");
+  const there = new Set((await ask(ssh, `base64 -d | gzip -d > .cache/omarchy-pocket.sums && [ $(wc -l < .cache/omarchy-pocket.sums) = ${sums.length} ] && sha256sum --quiet -c .cache/omarchy-pocket.sums 2>/dev/null | sed -n 's/: FAILED.*//p'`, list64)).split("\n"));
   const real = new Set(sums.map((l) => l.slice(66)));
   const changed = files.filter((f) => !real.has(f) || there.has(f));
   const list = join(OUT, "changed.txt");
@@ -229,12 +243,11 @@ async function install(ssh: string, enable: boolean, copyOnly = false) {
   const size = statSync(archive).size;
   for (let attempt = 0; ; attempt++) {
     // what a broken connection still wrote may overlap: whole means the right sum too
-    const state = await $`ssh -o ConnectTimeout=15 ${ssh} ${`f=${cache}; [ -e $f ] || { echo 0; exit; }; n=$(stat -c %s $f); if [ $n -ge ${size} ]; then echo '${sum}  '$f | sha256sum --status -c - && echo whole || { rm $f; echo 0; }; else echo $n; fi`}`.nothrow().text();
-    if (state.trim() === "whole") break;
+    const state = await ask(ssh, `f=${cache}; n=$(stat -c %s $f 2>/dev/null || echo 0); if [ $n -ge ${size} ]; then echo '${sum}  '$f | sha256sum --status -c - && echo all || { rm $f; echo 0; }; else echo $n; fi`);
+    if (state === "all") break;
     if (attempt === 12) throw new Error("the copy kept breaking off; run install again to go on");
-    if (!state.trim()) continue; // no connection
     const have = Number(state);
-    await $`tail -c +${have + 1} ${archive} | ssh -o ConnectTimeout=15 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 ${ssh} ${`mkdir -p .cache/omarchy-pocket-install && touch ${cache} && truncate -s ${have} ${cache} && cat >> ${cache}`}`.nothrow();
+    await $`tail -c +${have + 1} ${archive} | ${SSH} ${ssh} ${`mkdir -p .cache/omarchy-pocket-install && touch ${cache} && truncate -s ${have} ${cache} && cat >> ${cache}`}`.nothrow();
   }
   if (copyOnly) return;
   const session = `${HOME}/bin/omarchy-pocket-session`;
@@ -251,7 +264,18 @@ fc-cache .local/share/fonts
 [ -e .local/state/omarchy/current/theme.name ] || ${HOME}/bin/omarchy-theme-set tokyo-night
 ${enable ? `${session} on\nsystemctl --user try-restart omarchy-pocketd.service omarchy-pocket.service` : ""}
 `;
-  await $`ssh ${ssh} bash -s < ${new Response(script)}`;
+  // the phone does it by itself, so a connection that breaks does not leave it half done
+  const job = `.cache/omarchy-pocket-install/${sum.slice(0, 16)}.sh`;
+  await ask(ssh, `cat > ${job}.new && [ $(wc -c < ${job}.new) = ${Buffer.byteLength(script)} ] && mv ${job}.new ${job}`, script);
+  const unit = `omarchy-pocket-install-${Date.now()}`;
+  await ask(ssh, `systemctl --user is-active -q ${unit} || systemctl --user is-failed -q ${unit} || [ -e ${job}.done ] || systemd-run --user -q --unit=${unit} --working-directory=$HOME bash -c 'bash ${job} && touch ${job}.done'`);
+  for (;;) {
+    const state = await ask(ssh, `[ -e ${job}.done ] && { rm -f ${job} ${job}.done; echo done; } || { systemctl --user is-failed -q ${unit} && { echo failed; journalctl --user -u ${unit} -n 20 --no-pager -o cat; systemctl --user reset-failed ${unit}; } || echo running; }`);
+    if (state === "done") break;
+    if (state.startsWith("failed")) throw new Error(`the phone could not install it: ${state}`);
+    await Bun.sleep(1500);
+  }
+  console.log("f9900: installed");
 }
 
 async function remove(ssh: string) {
