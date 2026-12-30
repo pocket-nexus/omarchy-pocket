@@ -24,7 +24,7 @@ export function phoneMenu(menu: MenuItem[]): MenuItem[] {
   return [
     ...own("apps"),
     // what Phosh's overview was for: Omarchy is in its place (f9900/phosh)
-    { ...row("windows", "\u{f05b0}", "Open Apps", ""), provider: "phone-windows", when: "omarchy-pocket-windows any" },
+    { ...row("windows", "\u{f05b0}", "Open Apps", ""), provider: "phone-windows", whileOpen: true },
     row("notifications", "\u{f009a}", "Notifications", "omarchy-pocket-session notifications"),
     ...level("learn", [
       ...own("learn.keybindings").map((item) => ({ ...item, action: "", open: "keys" })),

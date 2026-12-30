@@ -48,6 +48,8 @@ const apps = new PhoneApps(
 
 /** Whether one of the phone's apps is on workspace `ws`. */
 export const phoneAppOn = (ws: number) => (rev(), apps.on(ws).length > 0);
+/** Whether any of the phone's apps is open. */
+export const phoneAppsOpen = () => (rev(), apps.places.size > 0);
 /** The phone's app over the shell; 0 without one. */
 export const phoneAppFront = () => (rev(), apps.front);
 export const raises = () => apps.raises;

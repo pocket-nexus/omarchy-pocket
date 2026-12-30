@@ -10,10 +10,11 @@ import { toggleMenu } from "./stage/menu.tsx";
 import { toggleSheet } from "./stage/keysheet.tsx";
 import { toast } from "./stage/toasts.tsx";
 import { state } from "./system.ts";
-import { appletHover, appletPad, closePackage, openPackage } from "./packages.ts";
-import { closeTerminal, openTerminal } from "./term/store.ts";
+import { appletHover, appletPad, openPackage } from "./packages.ts";
+import { openTerminal } from "./term/store.ts";
 import { keyRepeating } from "./keys.ts";
 import { UCONSOLE } from "./screen.ts";
+import { endWindow } from "./windows.ts";
 import type { WindowManager } from "./wm.ts";
 import { act, current, focused, step, takeClosed, WORKSPACES } from "./workspaces.ts";
 
@@ -29,9 +30,7 @@ export { toggleMenu };
 export function closeFocused() {
   const w = focused();
   if (!w) return say("Nothing to close");
-  if (w.kind === "terminal") closeTerminal(w.sid);
-  else if (w.kind === "app") closePackage(w.app);
-  else act((m) => m.close(w.id));
+  endWindow(w);
 }
 
 /** Runs `change`; `why` is the notice when it changes nothing. */

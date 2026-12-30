@@ -18,15 +18,16 @@ import type { App } from "../../../daemon/protocol.ts";
 import { C } from "../classes.ts";
 import { MENU } from "../generated/menu.ts";
 import { CARD_HEADER_H, CARD_ROW_H, F9900, UCONSOLE } from "../screen.ts";
-import { conditionsOf, pathTo, PROVIDERS, providerRows, ROOT_TITLE, row, shown, type MenuItem, type MenuLevel, type Truth } from "../menu.ts";
+import { conditionsOf, openRows, pathTo, PROVIDERS, providerRows, ROOT_TITLE, row, shown, type MenuItem, type MenuLevel, type OwnWindow, type Truth } from "../menu.ts";
 import { keyRepeating } from "../keys.ts";
 import { phoneMenu } from "../phone-menu.ts";
 import { toggleSheet } from "./keysheet.tsx";
 import { serve } from "../system.ts";
 import { applets } from "../applets/applet.ts";
-import { openWindow } from "../windows.ts";
+import { endWindow, openWindow } from "../windows.ts";
+import { focusWindow, occupied, windowById, windowsOn, WORKSPACES } from "../workspaces.ts";
 import { openPackage } from "../packages.ts";
-import { stayOnShell, whileRunning } from "../phone-windows.ts";
+import { phoneAppsOpen, stayOnShell, whileRunning } from "../phone-windows.ts";
 import { CARD_BOX, CARD_ROWS, CARD_RULE, CARD_W } from "./geometry.ts";
 import { createList, List, type ListState } from "../deck/list.tsx";
 import { PIN, pinIds } from "../deck/pins.ts";
@@ -35,6 +36,7 @@ import type { TouchFrame } from "../touch.ts";
 import { PANELS, showPanel, type PanelName } from "./panels.tsx";
 import { openThemePicker } from "./picker.tsx";
 import { toast } from "./toasts.tsx";
+import { windowTitle } from "./windows.tsx";
 import { color } from "../theme.ts";
 
 const HEADER_H = CARD_HEADER_H;
@@ -112,11 +114,22 @@ function matchRank(label: string, needle: string): number | null {
   return /[\s._-]/.test(text[at - 1] ?? "") ? 2 : 3;
 }
 
+const EVERY = Array.from({ length: WORKSPACES }, (_, ws) => ws);
+/** Something is open: one of the phone's apps, or a window of the shell's own. */
+const anyOpen = () => phoneAppsOpen() || EVERY.some(occupied);
+/** The shell's own windows, by workspace. */
+const ownWindows = (): OwnWindow[] =>
+  EVERY.flatMap((ws) => windowsOn(ws).map((w) => ({ id: w.id, ws, name: w.kind === "terminal" ? "Terminal" : windowTitle(w), title: windowTitle(w) })));
+
+/** Open Apps' rows. Without one of the phone's apps no command is asked. */
+const listOpen = (item: MenuItem): Promise<MenuItem[]> =>
+  (phoneAppsOpen() ? run(PROVIDERS[item.provider]!.script).then((result) => result.stdout, () => "") : Promise.resolve("")).then((output) => openRows(item.id, output, ownWindows()));
+
 /** The level's rows: those their `when` admits, then those the filter keeps.
  *  The root's filter takes in every app as well: a better match goes first,
  *  and at the same rank an app goes before a row of the menu. */
 const rows = (l: MenuLevel) => {
-  const admitted = shown(l.items, truth());
+  const admitted = shown(l.items, truth(), anyOpen());
   if (!l.filter) return admitted;
   const needle = l.filter.toLowerCase();
   const apps = l.title === ROOT_TITLE ? allApps() : [];
@@ -196,18 +209,17 @@ export function showApps() {
   setMenuOpen(true);
 }
 
-/** The f9900's middle key held: the phone's open apps, or every app when none is open. */
+/** The f9900's middle key held: the open apps, or every app when none is open. */
 export function showOpenApps() {
   const item = MENU.find((entry) => entry.provider === "phone-windows");
   if (!item) return showApps();
-  run(PROVIDERS[item.provider]!.script).then((result) => {
-    const open = providerRows(item.id, item.provider, result.stdout);
+  void listOpen(item).then((open) => {
     if (!open.length) return showApps();
     refreshApps();
     entering = 1;
     setStack([levelFor(ROOT_TITLE, MENU), levelFor(item.title, open)]);
     setMenuOpen(true);
-  }, showApps);
+  });
 }
 
 /** The row the menu has selected. */
@@ -301,6 +313,8 @@ function openProvider(item: MenuItem) {
   const failed = (error: unknown) => toast({ icon: ERROR, title: item.label, body: String(error), tone: "error" });
   if (item.provider === "apps") {
     void appRows().then(fill);
+  } else if (item.provider === "phone-windows") {
+    void listOpen(item).then(fill);
   } else if (PROVIDERS[item.provider]) {
     run(PROVIDERS[item.provider]!.script).then((result) => fill(providerRows(item.id, item.provider, result.stdout)), failed);
   } else toast({ icon: INFO, title: item.label, body: `The ${item.provider} list is not in Omarchy Pocket`, tone: "info" });
@@ -313,6 +327,15 @@ function activate(item: MenuItem) {
   if (item.open === "keys") {
     closeMenu();
     return toggleSheet();
+  }
+  if (item.window) {
+    closeMenu();
+    const w = windowById(item.window.id);
+    if (!w) return;
+    // closed from over one of the phone's apps, that app comes back
+    if (item.window.close) return endWindow(w);
+    stayOnShell();
+    return focusWindow(w.id);
   }
   if (item.open) {
     // the window takes the stage; the menu is at its root when it comes back

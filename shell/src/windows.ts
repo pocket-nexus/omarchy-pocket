@@ -15,8 +15,8 @@ import { closePackage, openPackage } from "./packages.ts";
 import "./phone/apps.ts";
 import { F9900 } from "./screen.ts";
 import { serve } from "./system.ts";
-import { openTerminal } from "./term/store.ts";
-import { current, find, focus, focused, setSlowMotion, WORKSPACES, windowsOn } from "./workspaces.ts";
+import { closeTerminal, openTerminal } from "./term/store.ts";
+import { closeWindow, current, find, focus, focused, setSlowMotion, WORKSPACES, windowsOn, type Win } from "./workspaces.ts";
 
 export function openWindow(name: string): boolean {
   if (name === "terminal") openTerminal();
@@ -27,6 +27,13 @@ export function openWindow(name: string): boolean {
   else if (name) openPackageNamed(name);
   else return false;
   return true;
+}
+
+/** Closes a window, and what runs in it ends. */
+export function endWindow(w: Win) {
+  if (w.kind === "terminal") closeTerminal(w.sid);
+  else if (w.kind === "app") closePackage(w.app);
+  else closeWindow(w.id);
 }
 
 /** A package from the daemon's list by its file, its file's stem or its name
