@@ -12,14 +12,14 @@
 //   omarchy-bar position|background|set ...            shell.json
 //   omarchy-toggle-bar, omarchy-toggle-screensaver, omarchy-toggle-enabled <flag>
 //   omarchy-launch-screensaver
-//   omarchy-capture-screenshot [-q]                    the shell's panel as a PNG in ~/Pictures
+//   omarchy-capture-screenshot [-q]                    the screen as a PNG in ~/Pictures
 //   omarchy-pocket-term [--title=T] [--dir=D] [-e cmd args...]
 //   omarchy-pocket-dress                               the theme and its background on the phone's lock and bars
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { OMARCHY_PATH, RUNTIME, shellPath } from "./paths.ts";
-import { backgrounds, isFile, isLight, paths, picturesIn, themes, userDir, writeAtomic } from "./f9900.ts";
+import { backgrounds, isFile, isLight, paths, picturesIn, ppm, themes, userDir, writeAtomic } from "./f9900.ts";
 import { FUZZEL_MARK, fuzzelStyle, phoshStyle } from "./phosh-style.ts";
 
 const HOME = process.env.HOME ?? "/home/f9900";
@@ -204,11 +204,30 @@ function png(rgb: Uint8Array, w: number, h: number): Buffer {
   return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", deflateSync(rows)), chunk("IEND", new Uint8Array())]);
 }
 
+interface Picture {
+  rgb: Uint8Array;
+  w: number;
+  h: number;
+}
+
+/** The phone's screen as it is, with one of its apps over the shell too: from
+ *  the compositor, by the phone's own tool (a binary PPM). Null without it. */
+function screen(): Picture | null {
+  const tool = Bun.which("f9900-screencopy");
+  if (!tool) return null;
+  const file = join(process.env.XDG_RUNTIME_DIR ?? "/tmp", "omarchy-pocket-screen.ppm");
+  const env = { ...process.env, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY ?? "wayland-0" };
+  Bun.spawnSync([tool, file], { env, stdio: ["ignore", "ignore", "ignore"], timeout: 5000 });
+  if (!isFile(file)) return null;
+  const picture = ppm(readFileSync(file));
+  rmSync(file, { force: true });
+  return picture;
+}
+
 /** The next frame the shell draws, read back from the GPU (host/src/gpu.rs dump). */
-async function screenshot() {
+async function shellFrame(): Promise<Picture> {
   const [w, h] = [720, 540];
   const [ask, frame] = ["/tmp/pocket-shot", "/tmp/pocket-shot-0.rgba"];
-  await Bun.sleep(400); // the menu this was chosen from fades out first
   rmSync(frame, { force: true });
   writeFileSync(ask, "");
   for (let i = 0; i < 50 && !(existsSync(frame) && !existsSync(ask)); i++) await Bun.sleep(100);
@@ -224,6 +243,12 @@ async function screenshot() {
       rgb.set(raw.subarray(from, from + 3), (y * w + x) * 3);
     }
   }
+  return { rgb, w, h };
+}
+
+async function screenshot() {
+  await Bun.sleep(900); // the menu this was chosen from goes first, and the app under it is back
+  const { rgb, w, h } = screen() ?? (await shellFrame());
   const now = new Date();
   const two = (n: number) => String(n).padStart(2, "0");
   const dir = userDir(HOME, "PICTURES", "Pictures");
@@ -231,7 +256,11 @@ async function screenshot() {
   const file = join(dir, `screenshot-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}_${two(now.getHours())}-${two(now.getMinutes())}-${two(now.getSeconds())}.png`);
   writeFileSync(file, png(rgb, w, h));
   console.log(file);
-  if (args[0] !== "-q") await call(["osd", "show", JSON.stringify({ icon: "\u{f0100}", message: "Screenshot saved" })]);
+  if (args[0] === "-q") return;
+  // to paste, and with a notification, which shows over an app too
+  if (Bun.which("wl-copy")) Bun.spawnSync(["wl-copy", "--type", "image/png"], { env: { ...process.env, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY ?? "wayland-0" }, stdio: [Bun.file(file), "ignore", "ignore"], timeout: 3000 });
+  const told = Bun.which("notify-send") && Bun.spawnSync(["notify-send", "-a", "Omarchy", "-i", "camera-photo-symbolic", "Screenshot saved", file.split("/").pop()!], { stdio: ["ignore", "ignore", "ignore"], timeout: 3000 }).exitCode === 0;
+  if (!told) await call(["osd", "show", JSON.stringify({ icon: "\u{f0100}", message: "Screenshot saved" })]);
 }
 
 async function terminal(words: string[]) {

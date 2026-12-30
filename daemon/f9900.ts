@@ -241,6 +241,15 @@ export function isLight(toml: string): boolean {
   return 0.299 * r! + 0.587 * g! + 0.114 * b! > 140;
 }
 
+/** A binary PPM of 8 bits a channel; null for anything else. */
+export function ppm(data: Uint8Array): { rgb: Uint8Array; w: number; h: number } | null {
+  const head = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(Buffer.from(data.buffer, data.byteOffset, Math.min(data.length, 64)).toString("latin1"));
+  if (!head) return null;
+  const [w, h] = [Number(head[1]), Number(head[2])];
+  const rgb = data.subarray(head[0].length, head[0].length + w * h * 3);
+  return w * h > 0 && rgb.length === w * h * 3 ? { rgb, w, h } : null;
+}
+
 export function writeAtomic(file: string, text: string) {
   mkdirSync(join(file, ".."), { recursive: true });
   writeFileSync(`${file}.tmp`, text);

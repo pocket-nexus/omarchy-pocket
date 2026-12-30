@@ -160,8 +160,9 @@ export default function Shell() {
     after(1, idleTick);
     const settings = state()?.idle;
     if (!settings) return;
-    // a package playing media counts as input: no screensaver or lock over a film
-    if (mediaPlaying()) lastInput = Date.now();
+    // a package playing media counts as input: no screensaver or lock over a film.
+    // So does one of the phone's own apps in front, whose input the shell does not hear
+    if (mediaPlaying() || phoneAppFront()) lastInput = Date.now();
     const idle = (Date.now() - lastInput) / 1000;
     if (saverDue && settings.screensaver > 0 && idle >= settings.screensaver) {
       saverDue = false;

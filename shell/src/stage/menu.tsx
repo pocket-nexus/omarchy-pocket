@@ -322,7 +322,8 @@ function activate(item: MenuItem) {
     // Open Apps brings another to the front
     if (/^omarchy-pocket-windows .*focus/.test(item.action)) stayOnShell();
     const work = run(item.action);
-    whileRunning(work);
+    // a picture of the screen is one of the app, back in front by then
+    if (item.action !== "omarchy-capture-screenshot") whileRunning(work);
     work.then(
       (result) => {
         if (result.code !== 0) {

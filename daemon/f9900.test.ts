@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "./companion-f9900.ts";
 import { FUZZEL_MARK, fuzzelStyle, hexes, phoshStyle } from "./phosh-style.ts";
-import { dark, isLight, parseDevices, phoneApps, themes, userDir } from "./f9900.ts";
+import { dark, isLight, parseDevices, phoneApps, themes, userDir, ppm } from "./f9900.ts";
 
 // `pactl list sinks` and `sources` as the phone's PulseAudio 14 prints them
 const SINK = "alsa_output.platform-sound_0.HiFi__hw_sprdphone_0__sink";
@@ -131,4 +131,13 @@ test("a theme's colours on the phone's lock and bars", () => {
     expect(sheet).not.toMatch(/undefined|null|NaN/);
     expect(sheet.split("{").length).toBe(sheet.split("}").length);
   }
+});
+
+test("a picture of the screen is read whole or not at all", () => {
+  const pixels = [1, 2, 3, 10, 13, 32];
+  const data = Buffer.concat([Buffer.from("P6\n2 1\n255\n"), Buffer.from(pixels)]);
+  const picture = ppm(data)!;
+  expect([picture.w, picture.h, ...picture.rgb]).toEqual([2, 1, ...pixels]);
+  expect(ppm(data.subarray(0, -1))).toBeNull();
+  expect(ppm(Buffer.from("P5\n2 1\n255\nab"))).toBeNull();
 });

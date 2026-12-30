@@ -18,6 +18,7 @@ export function phoshStyle(colors: string, lock = "", picture = ""): string {
   const bright = c.bright_foreground ?? fg;
   const accent = c.accent ?? c.blue ?? fg;
   const raised = c.lighter_background ?? c.selection ?? bg;
+  const red = c.red ?? bright;
   const border = l["border-active"] ?? l.border ?? fg;
   const text = l.text ?? fg;
   return `/* written by omarchy-theme-set */
@@ -56,6 +57,41 @@ phosh-notification-content .actions-area button:only-child { border-radius: 0; b
 phosh-top-panel, phosh-lockscreen, phosh-lockscreen button, phosh-lockscreen entry {
   font-family: "JetBrainsMono Nerd Font", monospace;
 }
+
+/* what else of the phone shows over Omarchy: its loading screen, volume
+   display, prompts, power menu and panel, laid out as the phone has them
+   (/etc/phosh/overrides), in the theme's colours and with Omarchy's corners */
+phosh-splash.dark, phosh-splash.light { background-color: ${bg}; color: ${bright}; }
+phosh-osd-window *, phosh-top-panel *, .phosh-system-modal-dialog, .phosh-system-modal-dialog * { border-radius: 0; }
+phosh-osd-window, .phosh-system-modal-dialog { font-family: "JetBrainsMono Nerd Font", monospace; }
+#osd-bubble { background-color: ${bg}; color: ${bright}; border: 2px solid ${accent}; box-shadow: none; margin-top: 14px; }
+#osd-label { font-size: 22px; }
+phosh-osd-window levelbar block.low, phosh-osd-window levelbar block.high, phosh-osd-window levelbar block.full { background-color: ${accent}; min-height: 6px; }
+.phosh-system-modal-dialog { background-color: ${bg}; border: 2px solid ${accent}; box-shadow: none; }
+.phosh-system-modal-dialog button, .phosh-system-modal-dialog button.f9900-m3-pwr-primary { background: ${raised}; color: ${bright}; border-color: transparent; }
+.phosh-system-modal-dialog button:active, .phosh-system-modal-dialog button:hover:active { background: ${accent}; color: ${bg}; }
+.phosh-system-modal-dialog label { color: ${bright}; }
+.phosh-system-modal-dialog button.f9900-m3-pwr-danger, .phosh-system-modal-dialog .f9900-m3-pwr-lbl-danger { color: ${red}; }
+phosh-top-panel-bg, #f9900-drawer-header, .phosh-settings-menu, .phosh-settings-menu > scrolledwindow { background-color: ${bg}; }
+#f9900-drawer-header .phosh-topbar-clock { color: ${bright}; }
+#f9900-drawer-header .phosh-topbar-date { color: ${fg}; }
+button.f9900-top-pill, #phosh-notifications-clear-all-btn, #f9900-bright-overlay, #f9900-audio-settings > box > box:first-child,
+#f9900-scale-bright trough, #f9900-audio-settings scale trough { background-color: ${raised}; color: ${bright}; }
+#f9900-scale-bright trough > highlight, #f9900-audio-settings scale trough > highlight { background-color: ${accent}; }
+.f9900-slider-overlay-left.on-track label, .f9900-slider-overlay-left.on-track image, .f9900-slider-overlay-right.on-track,
+#f9900-audio-settings button.phosh-settings-details { color: ${bright}; }
+.f9900-slider-overlay-left.on-fill label, .f9900-slider-overlay-left.on-fill image, .f9900-slider-overlay-right.on-fill { color: ${bg}; }
+phosh-quick-setting, phosh-quick-setting:disabled { background-color: ${raised}; border-color: transparent; }
+phosh-quick-setting button, phosh-quick-setting label, phosh-quick-setting image { color: ${bright}; }
+phosh-quick-setting separator { background-color: alpha(${fg}, 0.3); }
+phosh-quick-setting:checked, phosh-quick-setting.f9900-pm-balanced, button.f9900-top-pill:checked { background-color: ${accent}; }
+phosh-quick-setting.f9900-pm-performance { background-color: ${c.yellow ?? accent}; }
+phosh-quick-setting.f9900-pm-powersave { background-color: ${c.green ?? accent}; }
+phosh-quick-setting:checked button, phosh-quick-setting:checked label, phosh-quick-setting:checked image,
+phosh-quick-setting.f9900-pm-balanced button, phosh-quick-setting.f9900-pm-balanced label, phosh-quick-setting.f9900-pm-balanced image,
+phosh-quick-setting.f9900-pm-performance button, phosh-quick-setting.f9900-pm-performance label, phosh-quick-setting.f9900-pm-performance image,
+phosh-quick-setting.f9900-pm-powersave button, phosh-quick-setting.f9900-pm-powersave label, phosh-quick-setting.f9900-pm-powersave image,
+button.f9900-top-pill:checked, button.f9900-top-pill:checked image, button.f9900-top-pill:checked label { color: ${bg}; }
 
 /* the lock: Omarchy's, over the dimmed wallpaper. Phosh reads its own copy of
    the wallpaper late, and after a start the first lock is left without one */
