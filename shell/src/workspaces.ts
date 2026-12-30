@@ -191,10 +191,18 @@ export function focusWindow(id: number) {
   act((m) => m.focusWin(id));
 }
 
+/** Called after the user went to a workspace (phone-windows.ts). */
+let arrived = () => {};
+export const onArrive = (then: () => void) => {
+  arrived = then;
+};
+
 export function focus(ws: number) {
   act((m) => m.switchWs(ws));
+  arrived();
 }
 
 export function step(delta: number) {
   act((m) => m.stepWs(delta));
+  arrived();
 }

@@ -19,7 +19,8 @@ import { state } from "../system.ts";
 import { color } from "../theme.ts";
 import type { Contact, TouchFrame } from "../touch.ts";
 import { BORDER } from "../wm.ts";
-import { act, focus, focusWindow, focused, layout, placements, windowAt, windowById, WORKSPACES } from "../workspaces.ts";
+import { nextPhoneApp } from "../phone-windows.ts";
+import { act, current, focus, focusWindow, focused, layout, placements, windowAt, windowById, WORKSPACES } from "../workspaces.ts";
 import { toggleMenu } from "./menu.tsx";
 import { cardTop, card, cardTouch, closeCard, onCard } from "./card.tsx";
 import { CARD_X } from "./geometry.ts";
@@ -88,7 +89,8 @@ function barClick(px: number) {
   // Omarchy's logo opens its menu, as the function row's does
   if (px < LOGO_W) return toggleMenu();
   const n = workspaceAt(px);
-  if (n !== null) return focus(n);
+  // the number of the workspace shown: the next of the phone's apps on it
+  if (n !== null) return n === current() ? nextPhoneApp() : focus(n);
   const indicators = barIndicators(state());
   const at = Math.floor((STAGE_W - STATUS_X - px) / SLOT);
   if (F9900 && px >= STAGE_W - STATUS_X) return showPanel(indicators[0]!.name);

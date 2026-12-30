@@ -1,0 +1,168 @@
+// The phone's own apps on the workspaces (src/phone-apps.ts), against a
+// desktop that brings a window forward when asked, as phoc does.
+import { expect, test } from "bun:test";
+import { PhoneApps } from "../src/phone-apps.ts";
+
+const CALLS = 1;
+const CHATS = 2;
+
+function phone() {
+  let ws = 0;
+  let own: number[] = [];
+  let timers: (() => void)[] = [];
+  const stack = [0]; // the desktop's windows, the front one last
+  const asked: number[] = [];
+  const apps = new PhoneApps({
+    current: () => ws,
+    go: (to) => void (ws = to),
+    own: (at) => own.includes(at),
+    raise: (app) => void asked.push(app),
+    later: (_, then) => void timers.push(then),
+    changed: () => {},
+  });
+  const report = () => apps.report({ open: stack.filter((app) => app).sort(), front: stack.at(-1)! });
+  const forward = (app: number) => {
+    if (stack.includes(app)) stack.splice(stack.indexOf(app), 1);
+    stack.push(app);
+    report();
+  };
+  return {
+    apps,
+    asked,
+    forward,
+    ws: () => ws,
+    front: () => stack.at(-1)!,
+    tiles: (at: number[]) => void (own = at),
+    /** the desktop does what it was asked, in turn */
+    settle: () => asked.splice(0).forEach(forward),
+    /** the user goes to a workspace (workspaces.ts focus) */
+    to(at: number) {
+      ws = at;
+      apps.show();
+      this.settle();
+    },
+    /** the user taps the number of the workspace shown */
+    again() {
+      apps.next();
+      this.settle();
+    },
+    close(app: number) {
+      stack.splice(stack.indexOf(app), 1);
+      report();
+      this.settle();
+    },
+    time: () => timers.splice(0).forEach((then) => then()),
+  };
+}
+
+test("an app stays on the workspace it opened on, and comes back with it", () => {
+  const p = phone();
+  p.to(1);
+  p.forward(CALLS);
+  expect(p.apps.on(1)).toEqual([CALLS]);
+  p.to(0);
+  expect(p.front()).toBe(0);
+  p.to(1);
+  expect(p.front()).toBe(CALLS);
+  expect(p.ws()).toBe(1);
+});
+
+test("each workspace shows its own app", () => {
+  const p = phone();
+  p.forward(CHATS);
+  p.to(1);
+  expect(p.front()).toBe(0);
+  p.forward(CALLS);
+  p.to(0);
+  expect(p.front()).toBe(CHATS);
+  p.to(1);
+  expect(p.front()).toBe(CALLS);
+  p.to(2);
+  expect(p.front()).toBe(0);
+});
+
+test("an app that comes forward by itself brings its workspace", () => {
+  const p = phone();
+  p.to(3);
+  p.forward(CALLS);
+  p.to(0);
+  p.forward(CALLS);
+  expect(p.ws()).toBe(3);
+});
+
+test("the shell over an app stays there, and the number brings the app back", () => {
+  const p = phone();
+  p.to(1);
+  p.forward(CALLS);
+  p.apps.raise(0);
+  p.settle();
+  expect([p.front(), p.ws()]).toEqual([0, 1]);
+  p.again();
+  expect(p.front()).toBe(CALLS);
+  p.again();
+  expect(p.front()).toBe(CALLS);
+});
+
+test("the number goes round the workspace's apps and the shell's windows", () => {
+  const p = phone();
+  p.forward(CALLS);
+  p.forward(CHATS);
+  p.again();
+  expect(p.front()).toBe(CALLS);
+  p.again();
+  expect(p.front()).toBe(CHATS);
+  p.tiles([0]);
+  p.again();
+  expect(p.front()).toBe(0);
+  p.again();
+  expect(p.front()).toBe(CALLS);
+});
+
+test("closing an app stays on the workspace, whatever the desktop brings forward", () => {
+  const p = phone();
+  p.forward(CHATS);
+  p.to(1);
+  p.forward(CALLS);
+  p.apps.raise(CHATS); // the desktop's next one is Chats, on the first workspace
+  p.settle();
+  p.to(1);
+  p.close(CALLS);
+  expect([p.front(), p.ws()]).toEqual([0, 1]);
+  p.to(0);
+  p.close(CHATS);
+  expect([p.front(), p.ws()]).toEqual([0, 0]);
+  expect(p.apps.on(0)).toEqual([]);
+});
+
+test("two quick switches end on the second one", () => {
+  const p = phone();
+  p.to(1);
+  p.forward(CALLS);
+  p.to(0);
+  // to 2 and back to 1 before the desktop did either
+  p.apps.raise(CALLS);
+  p.apps.raise(0);
+  p.settle();
+  expect([p.front(), p.ws()]).toEqual([0, 0]);
+});
+
+test("an app that comes instead of the one asked for is noticed in the end", () => {
+  const p = phone();
+  p.to(1);
+  p.forward(CALLS);
+  p.to(0);
+  p.apps.raise(0);
+  p.asked.length = 0;
+  p.forward(CALLS);
+  expect(p.ws()).toBe(0);
+  p.time();
+  expect([p.apps.front, p.ws()]).toEqual([CALLS, 1]);
+});
+
+test("the lock changes nothing", () => {
+  const p = phone();
+  p.to(1);
+  p.forward(CALLS);
+  p.apps.report({ open: [CALLS], front: null });
+  expect([p.apps.front, p.ws()]).toEqual([CALLS, 1]);
+});

@@ -15,7 +15,7 @@ import { closeTerminal, openTerminal } from "./term/store.ts";
 import { keyRepeating } from "./keys.ts";
 import { UCONSOLE } from "./screen.ts";
 import type { WindowManager } from "./wm.ts";
-import { act, current, focused, takeClosed, WORKSPACES } from "./workspaces.ts";
+import { act, current, focused, step, takeClosed, WORKSPACES } from "./workspaces.ts";
 
 const INFO = "\u{f02fc}";
 const say = (title: string) => toast({ icon: INFO, title, body: "", tone: "info" }, 1.8);
@@ -73,9 +73,9 @@ export function perform(action: Action) {
       if (UCONSOLE && edgeStep(action, (m) => m.swapDir(action.slice(5) as "left"), (m, d) => m.carry(d))) return;
       return must((m) => m.swapDir(action.slice(5) as "left"), focused() ? "No window that way" : "No window here");
     case "ws.prev":
-      return act((m) => m.stepWs(-1));
+      return step(-1);
     case "ws.next":
-      return act((m) => m.stepWs(1));
+      return step(1);
     case "carry.prev":
       return must((m) => m.carry(-1), "No window to carry");
     case "carry.next":

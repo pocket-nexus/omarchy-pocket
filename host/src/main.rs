@@ -395,6 +395,13 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         let trackball = trackball.clone();
         guest.set_trackball(std::rc::Rc::new(move || trackball.borrow_mut().take()));
     }
+    // the phone's own apps lie on the shell's workspaces
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    if let Some(window) = &window {
+        let (raised, told) = (window.clone(), window.clone());
+        guest.set_phone_app(std::rc::Rc::new(move |id| raised.borrow_mut().raise(id)));
+        guest.set_injected(Box::new(move || told.borrow_mut().news().into_iter().collect()));
+    }
     runtime.set_guest(Box::new(guest)).map_err(error)?;
     runtime.boot().map_err(error)?;
     let mut clock = MonotonicClock::default();

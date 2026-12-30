@@ -14,6 +14,7 @@
 import { touches } from "@pocketjs/framework/input";
 import { perform } from "../actions.ts";
 import { fieldSink } from "../keys.ts";
+import { phoneAppFront, raises, raiseShell } from "../phone-windows.ts";
 import { BAR_H } from "../screen.ts";
 import { trackTouches, type Contact, type TouchFrame } from "../touch.ts";
 import { GAP_OUT } from "../wm.ts";
@@ -43,22 +44,32 @@ const inCard = (c: Contact): Contact => ({ ...c, x: c.x - CARD_X, y: c.y - cardT
 
 /** Once a frame. Returns whether a finger is on the panel (the idle timers' input). */
 export function fingerTick(): boolean {
+  // over one of the phone's own apps only the bar is there to touch: what the
+  // finger opened comes with the shell to the front, unless it chose an app
+  const chosen = phoneAppFront() ? raises() : -1;
+  const frame = fingers();
+  if (frame?.taps.length && chosen === raises()) raiseShell();
+  return frame !== null;
+}
+
+/** Hands the fingers to what they are on; null without one. */
+function fingers(): TouchFrame | null {
   const frame = trackTouches(touches());
   if (swallow) {
     swallow = frame.raw > 0;
-    return true;
+    return frame;
   }
-  if (!frame.raw && !frame.taps.length) return false;
+  if (!frame.raw && !frame.taps.length) return null;
   if (frame.raw && (screensaverActive() || qrOpen() || sheetOpen())) {
     if (screensaverActive()) stopScreensaver();
     else if (qrOpen()) closeQr();
     else closeSheet();
     swallow = true;
-    return true;
+    return frame;
   }
   if (card()) cardFingers(frame);
   else stageFingers(frame);
-  return true;
+  return frame;
 }
 
 function cardFingers(frame: TouchFrame) {

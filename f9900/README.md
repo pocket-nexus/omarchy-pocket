@@ -16,7 +16,7 @@ The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keep
 | Swipe sideways | the next workspace |
 | Back | up one level, or closes the panel |
 
-The phone's own apps open under Omarchy's bar. **Tap the bar to come back to Omarchy**; the app stays open. A tap on an indicator or on the mark opens its panel or the menu as well. A swipe up from the bottom edge also comes back. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
+The phone's own apps open under Omarchy's bar and **stay on the workspace they opened on**. Tap another number to leave an app, and its number to come back to it. The number of the workspace shown goes to the next app there. Any other tap on the bar brings Omarchy to the front, with the panel or menu it opens; so does a swipe up from the bottom edge. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
 
 In a terminal or over ssh:
 
@@ -57,6 +57,7 @@ A Phosh that cannot start is a phone without a lock. So the starter goes back to
 - **Daemon**: `daemon/f9900.ts` reads sound through `pactl`, brightness from gnome-settings-daemon and the signal from ModemManager (read only).
 - **Menu**: `shell/src/phone-menu.ts` keeps the rows that work here. Omarchy's Install, Remove and Update need pacman, and its Hyprland settings need Hyprland.
 - **Bar over apps**: `host/src/window/bar.rs`. An app covers Omarchy's window, so the host shows the top of its picture once more, in a layer above the apps.
+- **Apps on workspaces**: `host/src/window/apps.rs` follows the phone's windows, and `shell/src/phone-apps.ts` gives each app its workspace. After a restart of Omarchy, the apps still open are all on the first one.
 - **Open apps**: `host/src/toplevels.rs` lists, focuses and closes the phone's windows (`f9900-omarchy --windows`).
 - **Commands**: `f9900/bin` and `daemon/f9900-cli.ts` stand in for Omarchy's scripts.
 - **Applets**: Weather, Hacker News, Maps and GitHub. X, Spotify and the Store need service code that is not public; YouTube and Podcasts need ffmpeg.

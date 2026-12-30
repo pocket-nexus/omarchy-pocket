@@ -9,9 +9,11 @@
 //! The run loop's clock is here too (`Window::next`): it waits for the
 //! display to take the last frame, for input, or for the next tick's time,
 //! whichever the rate (f9900.rs) calls for.
+mod apps;
 mod bar;
 
 use crate::f9900::{Pace, Rate, SharedSeat};
+use apps::Apps;
 use bar::Bar;
 use std::{
     cell::RefCell,
@@ -37,6 +39,7 @@ use wayland_client::{
     },
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
 };
+use wayland_protocols_wlr::foreign_toplevel::v1::client::zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1;
 use wayland_protocols::xdg::shell::client::{
     xdg_surface::{self, XdgSurface},
     xdg_toplevel::{self, XdgToplevel},
@@ -50,6 +53,8 @@ pub const APP_ID: &str = "dev.omarchy.pocket";
 const POINTER: i32 = -1;
 /// No frame taken for this long: the screen is off, or something covers the window.
 const UNSEEN: Duration = Duration::from_millis(300);
+/// How long the shell has to say what a touch on its bar over an app does.
+const ANSWER: Duration = Duration::from_millis(400);
 
 /// Room for the GPU driver's own thread variables. The phone's EGL and GLES
 /// are Android's, run by libhybris, and Android's C library keeps a few words
@@ -83,6 +88,7 @@ struct Events {
     density: f64,
     seat: SharedSeat,
     bar: bar::State,
+    apps: Apps,
     /// the surface the mouse is over
     pointer_on: Option<WlSurface>,
 }
@@ -110,6 +116,7 @@ pub struct Window {
     queue: EventQueue<Events>,
     events: Events,
     surface: WlSurface,
+    wl_seat: WlSeat,
     bar: Option<Bar>,
     pace: Pace,
     hidden: bool,
@@ -131,7 +138,9 @@ impl Window {
         let compositor: WlCompositor = globals.bind(&qh, 4..=6, ()).map_err(|e| failed("wl_compositor", &e))?;
         // 6 says when the window is covered (suspended)
         let shell: XdgWmBase = globals.bind(&qh, 1..=6, ()).map_err(|e| failed("xdg_wm_base", &e))?;
-        let _seat: WlSeat = globals.bind(&qh, 1..=7, ()).map_err(|e| failed("wl_seat", &e))?;
+        let wl_seat: WlSeat = globals.bind(&qh, 1..=7, ()).map_err(|e| failed("wl_seat", &e))?;
+        // the phone's other windows; without it the shell knows of none
+        let _ = globals.bind::<ZwlrForeignToplevelManagerV1, _, _>(&qh, 1..=3, ());
         let surface = compositor.create_surface(&qh, ());
         let xdg = shell.get_xdg_surface(&surface, &qh, ());
         let toplevel = xdg.get_toplevel(&qh, ());
@@ -155,13 +164,14 @@ impl Window {
             density: f64::from(density),
             seat,
             bar: Default::default(),
+            apps: Default::default(),
             pointer_on: None,
         };
         let bar = Bar::new(&globals, &qh, compositor, [width, bar::HEIGHT * density])?;
         while !events.configured {
             queue.blocking_dispatch(&mut events).map_err(|e| failed("the phone's display", &e))?;
         }
-        Ok(Self { connection, queue, events, surface, bar, pace: Pace::new(hz, Instant::now()), hidden: false, awake: std::env::var_os("OMARCHY_POCKET_AWAKE").is_some() })
+        Ok(Self { connection, queue, events, surface, wl_seat, bar, pace: Pace::new(hz, Instant::now()), hidden: false, awake: std::env::var_os("OMARCHY_POCKET_AWAKE").is_some() })
     }
 
     /// libwayland's `wl_display`, for EGL.
@@ -202,17 +212,27 @@ impl Window {
         let covered = self.events.configured && !self.events.fullscreen;
         let Some(bar) = &mut self.bar else { return (false, false) };
         bar.show(covered, &mut self.events.bar, &self.queue.handle());
-        if std::mem::take(&mut self.events.bar.touched) && covered {
-            // as the menu's Open Apps brings an app to the front
-            if let Err(e) = crate::toplevels::run("front", "") {
-                eprintln!("omarchy-pocket: the bar's touch: {e}");
-            }
-            // and the whole screen, also where the window had the focus all along
-            if let Some(toplevel) = &self.events.toplevel {
-                toplevel.set_fullscreen(None);
-            }
+        let due = bar.due(&self.events.bar);
+        // the shell says what a touch on the bar brings to the front; should it not, itself
+        if covered && self.events.bar.touched.is_some_and(|at| at.elapsed() >= ANSWER) {
+            self.raise(0);
         }
-        bar.due(&self.events.bar)
+        due
+    }
+
+    /// Brings one of the phone's apps to the front, or the shell (0).
+    pub fn raise(&mut self, id: u32) {
+        self.events.bar.touched = None;
+        self.events.apps.raise(id, &self.wl_seat);
+        // the whole screen too, also where the window had the focus all along
+        if let (0, false, Some(toplevel)) = (id, self.events.fullscreen, &self.events.toplevel) {
+            toplevel.set_fullscreen(None);
+        }
+    }
+
+    /// What changed about the phone's apps, as a line for the shell (window/apps.rs).
+    pub fn news(&mut self) -> Option<String> {
+        self.events.apps.news()
     }
 
     /// The shell drew something new, or its daemon had something to say.

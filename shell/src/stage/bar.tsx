@@ -16,6 +16,7 @@ import { C } from "../classes.ts";
 import { formatClock } from "../clock-format.ts";
 import { heldLayer as layer } from "../held.ts";
 import { audioGlyph, batteryGlyph, cellularGlyph, bluetoothGlyph, networkGlyph } from "../indicators.ts";
+import { phoneAppOn } from "../phone-windows.ts";
 import { state } from "../system.ts";
 import type { SystemState } from "../../../daemon/protocol.ts";
 import type { PanelName } from "./panels.tsx";
@@ -81,7 +82,7 @@ export function Bar(props: { now: () => Date; focused: () => string | null }) {
         />
         <For each={NUMBERS}>
           {(n) => (
-            <Text class={TEXT} style={{ insetL: WS_X + n * WS_W + (F9900 ? 6.8 : 4), insetT: TEXT_T + 0.5, textColor: color(current() === n ? "background" : occupied(n) ? "foreground" : "muted") }}>
+            <Text class={TEXT} style={{ insetL: WS_X + n * WS_W + (F9900 ? 6.8 : 4), insetT: TEXT_T + 0.5, textColor: color(current() === n ? "background" : occupied(n) || phoneAppOn(n) ? "foreground" : "muted") }}>
               {String(n + 1)}
             </Text>
           )}

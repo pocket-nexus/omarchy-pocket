@@ -119,6 +119,9 @@ pub struct BridgedGuest {
     /// `omarchyBridge.trackball()`: what a pointing device did since the last
     /// call, [dx, dy, wheel, buttons] (the uConsole's trackball, uconsole.rs)
     trackball: Option<Rc<dyn Fn() -> [i32; 4]>>,
+    /// `omarchyBridge.phoneApp(id)`: brings one of the phone's own apps to the
+    /// front, or the shell with 0 (the f9900's, window.rs)
+    phone_app: Option<Rc<dyn Fn(u32)>>,
 }
 
 const TEXTURE_MAX: usize = 512;
@@ -145,7 +148,7 @@ fn load_texture(ops: &OpContext, path: &str, w: usize, h: usize) -> i64 {
 
 impl BridgedGuest {
     pub fn new(bridge: Rc<RefCell<Bridge>>, traffic: Traffic, profile: ProfileRequest, children: children::Shared, net: net::Shared) -> Self {
-        Self { inner: RquickjsGuest::default(), bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None }
+        Self { inner: RquickjsGuest::default(), bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None, phone_app: None }
     }
 
     /// The device's provider of PocketJS's system.wifi (system.rs).
@@ -159,9 +162,15 @@ impl BridgedGuest {
         self.trackball = Some(take);
     }
 
+    /// The way to bring a phone's own app to the front: `omarchyBridge.phoneApp(id)`.
+    #[allow(dead_code)] // the f9900's
+    pub fn set_phone_app(&mut self, raise: Rc<dyn Fn(u32)>) {
+        self.phone_app = Some(raise);
+    }
+
     /// Lines the platform hands the shell as if the daemon had sent them,
     /// taken at the start of each guest turn.
-    #[allow(dead_code)] // the Android program's
+    #[allow(dead_code)] // the Android program's and the f9900's
     pub fn set_injected(&mut self, source: Box<dyn FnMut() -> Vec<String>>) {
         self.injected = Some(source);
     }
@@ -243,6 +252,9 @@ impl BridgedGuest {
             object.set("density", self.density)?;
             if let Some(take) = self.trackball.clone() {
                 object.set("trackball", Function::new(ctx.clone(), move || take().to_vec())?)?;
+            }
+            if let Some(raise) = self.phone_app.clone() {
+                object.set("phoneApp", Function::new(ctx.clone(), move |id: u32| raise(id))?)?;
             }
             ctx.globals().set("omarchyBridge", object)?;
             match &self.wifi {

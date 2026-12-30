@@ -76,6 +76,7 @@ import { Screensaver, screensaverActive, ScreensaverDeck, startScreensaver, stop
 import { Toasts } from "./stage/toasts.tsx";
 import { Wallpaper } from "./stage/wallpaper.tsx";
 import { Windows } from "./stage/windows.tsx";
+import { phoneAppFront } from "./phone-windows.ts";
 import { state } from "./system.ts";
 import { composing } from "./term/ime.ts";
 import { Keyboard, keyboardTouch, resetKeyboard, sendKey } from "./term/keyboard.tsx";
@@ -126,6 +127,8 @@ export default function Shell() {
   createEffect(on([shownWs, focusedId], () => closeMenu(), { defer: true }));
   // Locking puts the card away.
   createEffect(on(locked, (l) => l && closeCard(), { defer: true }));
+  // one of the phone's own apps came over it
+  createEffect(on(phoneAppFront, (app, before) => app && app !== before && closeCard(), { defer: true }));
   // A new focus gets a fresh keyboard: no latched modifiers, the letters.
   createEffect(on(() => `${fieldSink() ? 1 : 0}:${card() ?? ""}:${focused()?.id ?? ""}`, resetKeyboard, { defer: true }));
   // A package off the current workspace is paused.

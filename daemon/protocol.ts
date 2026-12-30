@@ -388,6 +388,9 @@ export type Event =
   | { event: "app"; id: number; textures?: number[]; error?: string; /** its media player streams */ media?: boolean; /** a text field's keyboard session is open */ typing?: boolean }
   /** a package window's app stopped */
   | { event: "appExit"; id: number; error: string }
+  /** from the host program: the phone's own apps that are open, and the one
+   *  in front; 0 is the shell, null neither (host/src/window/apps.rs) */
+  | { event: "phoneApps"; open: number[]; front: number | null }
   /** The uConsole's panel went dark (its power key) or lit again: the key
    *  that lights it does nothing else (daemon/uconsole.ts). */
   | { event: "screen"; dark: boolean }

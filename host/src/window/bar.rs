@@ -1,9 +1,9 @@
 //! Omarchy's bar over the phone's own apps. While one is in front, the top of
 //! the shell's frame is shown a second time, on a layer-shell surface above
 //! the app: the same picture at the same place, so a finger on it is a finger
-//! on the shell's bar. It also brings the shell to the front, with whatever the
-//! bar opened. Phosh's own bar lies out of sight under the apps, which
-//! start below this one (f9900/phosh/omarchy-phosh.c).
+//! on the shell's bar. The shell then brings itself to the front, with whatever
+//! the bar opened, or another workspace's app. Phosh's own bar lies out of
+//! sight under the apps, which start below this one (f9900/phosh/omarchy-phosh.c).
 use super::Events;
 use std::{fs::File, io, os::fd::{AsFd, FromRawFd}, os::unix::fs::FileExt, time::Instant};
 use wayland_client::{
@@ -32,8 +32,8 @@ pub struct State {
     given: Option<Instant>,
     /// the finger that went down on the bar
     finger: Option<i32>,
-    /// it was lifted: the shell is to come to the front
-    pub touched: bool,
+    /// when it was lifted, until the shell says what is to come to the front
+    pub touched: Option<Instant>,
 }
 
 impl State {
@@ -45,7 +45,7 @@ impl State {
     pub fn up(&mut self, finger: i32) {
         if self.finger == Some(finger) {
             self.finger = None;
-            self.touched = true;
+            self.touched = Some(Instant::now());
         }
     }
     pub fn cancel(&mut self) {
