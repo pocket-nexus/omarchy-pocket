@@ -10,7 +10,7 @@
 // press repaints the bar without a relayout.
 import { createEffect, createRoot, For, on, Show, untrack } from "solid-js";
 import { Text, View, type NodeMirror } from "@pocketjs/framework/components";
-import { glide } from "../motion.ts";
+import { glide, place } from "../motion.ts";
 import { HELD_LAYERS, LAYER_TITLE } from "../chords.ts";
 import { C } from "../classes.ts";
 import { formatClock } from "../clock-format.ts";
@@ -39,8 +39,11 @@ const TEXT = F9900 ? "absolute font-mono text-sm leading-[16]" : C.barText;
 const ALPHA: Record<string, number> = { opaque: 1, glassy: 0.75, none: 0 };
 
 let marker: NodeMirror | undefined;
-// the current workspace's square glides to its number
-createRoot(() => createEffect(on(current, (ws) => glide(marker, "translateX", ws * WS_W, 160), { defer: true })));
+// The current workspace's square glides to its number. On the f9900 it is there
+// in the frame that answers the finger: behind an app, where the host ticks at
+// 10 Hz (host/src/f9900.rs, Pace), the glide's ten ticks took 0.64 s on the phone.
+const mark = (ws: number) => (F9900 ? place(marker, "translateX", ws * WS_W) : glide(marker, "translateX", ws * WS_W, 160));
+createRoot(() => createEffect(on(current, mark, { defer: true })));
 
 /** The indicators drawn, from the right edge: the four Omarchy ones, then
  *  the proxy and Tailscale while each is installed, dimmed while stopped. */
