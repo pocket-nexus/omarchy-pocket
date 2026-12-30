@@ -262,7 +262,7 @@ mkdir -p .config/omarchy # the daemon watches shell.json there
 systemctl --user daemon-reload
 fc-cache .local/share/fonts
 [ -e .local/state/omarchy/current/theme.name ] || ${HOME}/bin/omarchy-theme-set tokyo-night
-${enable ? `${session} on\nsystemctl --user try-restart omarchy-pocketd.service omarchy-pocket.service` : ""}
+${enable ? `${session} on\n${session} renew` : ""}
 `;
   // the phone does it by itself, so a connection that breaks does not leave it half done
   const job = `.cache/omarchy-pocket-install/${sum.slice(0, 16)}.sh`;

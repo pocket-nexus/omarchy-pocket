@@ -7,6 +7,7 @@
 #   omarchy-pocket-session off            the phone as it was: Phosh's own home and lock screen
 #   omarchy-pocket-session status
 #   omarchy-pocket-session notifications  pull the phone's panel down
+#   omarchy-pocket-session renew          start anew what runs with older files than there are now
 #   omarchy-pocket-session show           bring Omarchy to the front, and up if it was stopped
 #   omarchy-pocket-session lock | reboot | shutdown     the phone's own
 units=(omarchy-pocketd.service omarchy-pocket.service)
@@ -24,6 +25,18 @@ dressed() {
 }
 # its unit starts it again at once; open apps stay, the screen is locked
 restart_phosh() { systemctl --user daemon-reload; local pid; pid=$(phosh); ((pid > 0)) && kill "$pid"; }
+
+# a unit whose process is older than one of its files; the daemon only then, as its terminals end with it
+renew() {
+  local unit=$1 pid started file; shift
+  pid=$(systemctl --user show -P MainPID "$unit")
+  ((pid > 0)) || return 0
+  started=$(($(date +%s) - $(ps -o etimes= -p "$pid")))
+  for file in "$HOME/.config/systemd/user/$unit" "$@"; do
+    (($(stat -c %Z "$file") >= started)) && { echo "$unit: ${file##*/} is new"; systemctl --user restart "$unit"; return; }
+  done
+  return 0
+}
 
 save_wallpapers() {
   [[ -e $wallpapers ]] && return
@@ -56,6 +69,9 @@ case $1 in
     rm "$dropin"
     rmdir --ignore-fail-on-non-empty "${dropin%/*}"
     restart_phosh ;;
+  renew)
+    renew omarchy-pocketd.service "$app"/{f9900-pocketd,omarchy-pocketd.js,ghostty-vt.wasm}
+    renew omarchy-pocket.service "$app"/{f9900-omarchy,omarchy-pocket.pkb,shell.font,apps.font} ;;
   status)
     systemctl --user is-active "${units[@]}"; systemctl --user is-enabled "${units[@]}"
     dressed && echo "home and lock screen: Omarchy" || echo "home and lock screen: Phosh" ;;
