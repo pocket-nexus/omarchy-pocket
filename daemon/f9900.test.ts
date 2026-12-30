@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "./companion-f9900.ts";
+import { hexes, phoshStyle } from "./phosh-style.ts";
 import { dark, isLight, parseDevices, phoneApps, themes, userDir } from "./f9900.ts";
 
 // `pactl list sinks` and `sources` as the phone's PulseAudio 14 prints them
@@ -112,4 +113,18 @@ test("the display is off when its backlight has no power, and on when nothing te
   expect(dark(file)).toBe(true);
   writeFileSync(file, "0\n");
   expect(dark(file)).toBe(false);
+});
+
+test("a theme's colours on the phone's lock and bars", () => {
+  const colors = 'mode = "dark"\naccent = "#7aa2f7"\nbackground = "#1a1b26"\nforeground = "#a9b1d6"\nbright_foreground = "#c0caf5"\nlighter_background = "#24283b"\n';
+  expect(hexes(colors)).toEqual({ accent: "#7aa2f7", background: "#1a1b26", foreground: "#a9b1d6", bright_foreground: "#c0caf5", lighter_background: "#24283b" });
+  const css = phoshStyle(colors, 'border        = "#010203"\nborder-active = "#040506"\n');
+  expect(css).toContain("@define-color phosh_bg_color #1a1b26;");
+  expect(css).toContain("border: 3px solid #040506;");
+  expect(phoshStyle(colors, "", "file:///a%20b.jpg")).toContain('#1a1b26 url("file:///a%20b.jpg") center / cover no-repeat;');
+  // a theme with next to nothing in it still gives a whole sheet
+  for (const sheet of [css, phoshStyle("")]) {
+    expect(sheet).not.toMatch(/undefined|null|NaN/);
+    expect(sheet.split("{").length).toBe(sheet.split("}").length);
+  }
 });

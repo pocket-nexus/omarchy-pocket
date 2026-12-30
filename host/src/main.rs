@@ -43,6 +43,8 @@ mod gpu;
 #[path = "gpu_wayland.rs"]
 mod gpu;
 #[cfg(all(target_os = "linux", feature = "wayland"))]
+mod toplevels;
+#[cfg(all(target_os = "linux", feature = "wayland"))]
 mod window;
 mod font;
 mod guest;
@@ -151,6 +153,12 @@ fn options() -> Result<Option<Options>, Box<dyn Error>> {
             "--help" => {
                 println!("omarchy-pocket-host [--package app.pkb] [--card /dev/dri/card0] [--top DSI-1] [--bottom DSI-2]\n                  [--input /dev/input/eventN]... [--touch-on-top] [--bridge PATH] [--check]\n                  [--shot DIR --script \"30:DOWN 45:tap@256,190 90:shot\"]\nProfile {} is compiled in. Default package: {DEFAULT_PACKAGE}. Default bridge: $XDG_RUNTIME_DIR/omarchy-pocket/bridge.sock, omarchy-pocketd's socket. Touch lands on the lower panel unless --touch-on-top. The program exits on SIGINT, SIGTERM, or after the script's last event.", profile::ID);
                 return Ok(None);
+            }
+            // the phone's other windows, for the menu (toplevels.rs)
+            #[cfg(all(target_os = "linux", feature = "wayland"))]
+            "--windows" => {
+                let (command, id) = (args.next().unwrap_or_default(), args.next().unwrap_or_default());
+                std::process::exit(toplevels::run(&command, &id)?);
             }
             "--check" => output.check = true,
             "--touch-on-top" => output.touch_on_top = true,

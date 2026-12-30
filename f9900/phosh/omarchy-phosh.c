@@ -1,0 +1,384 @@
+// Omarchy inside Phosh, the f9900's phone shell. Phosh keeps what makes the
+// phone a phone (the lock and its password check, calls, notifications, sleep,
+// SIM and system prompts); this library, loaded into its process by
+// omarchy-phosh, puts Omarchy in the place of its home screen:
+//
+//   - whatever opens Phosh's home (a swipe up, the Super key, the last app
+//     closing) folds it again and brings Omarchy's window to the front;
+//   - while Omarchy's window is in front Phosh's top bar and home bar lie
+//     under it, so a touch at the screen's edge no longer draws them over
+//     Omarchy's own bar. Over a phone app they are where they always were;
+//   - Phosh wears the Omarchy theme's colours, and changes with it;
+//   - dev.omarchy.Phosh on the session bus: `notifications` pulls Phosh's
+//     panel down over Omarchy.
+//
+// When Omarchy is not running Phosh's own home screen works as before. The
+// library only uses GObject properties and signals by name and never waits:
+// the phone's watchdog kills a Phosh whose main loop stands still. Nothing it
+// looks for is required: what is not found is left alone.
+//
+// There are no GTK headers in the cross build (tools/f9900.ts), so what is
+// used of GTK, GLib and libwayland is declared here; Phosh has all three
+// loaded, which is where the names resolve.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define APP_ID "dev.omarchy.pocket"
+/** How long Phosh's own home stays out of sight with no Omarchy window: at login, and while the shell restarts. */
+#define GRACE_MS 20000
+
+// ---- GLib, GTK, GDK ---------------------------------------------------------
+
+typedef void *Object;
+typedef struct List { void *data; struct List *next, *prev; } List;
+typedef struct { const char *name; void (*activate)(Object, void *, void *); const char *type, *state; void (*change)(Object, void *, void *); size_t padding[3]; } ActionEntry;
+
+extern unsigned g_timeout_add(unsigned ms, int (*f)(void *), void *data);
+extern unsigned g_idle_add(int (*f)(void *), void *data);
+extern int g_source_remove(unsigned id);
+extern void g_object_get(Object, const char *, ...);
+extern void g_object_set(Object, const char *, ...);
+extern unsigned long g_signal_connect_data(Object, const char *, void (*f)(void), void *data, void *destroy, int flags);
+extern void g_signal_emit_by_name(Object, const char *, ...);
+extern const char *g_type_name_from_instance(Object);
+extern void g_list_free(List *);
+extern Object g_file_new_for_path(const char *);
+extern Object g_file_monitor_file(Object, int flags, void *cancel, void **error);
+extern unsigned g_bus_own_name(int bus, const char *name, int flags, void (*bus_ready)(Object, const char *, void *), void *name_ready, void *lost, void *data, void *free);
+extern unsigned g_dbus_connection_export_action_group(Object, const char *path, Object group, void **error);
+extern Object g_simple_action_group_new(void);
+extern void g_action_map_add_action_entries(Object, const ActionEntry *, int n, void *data);
+
+extern List *gtk_window_list_toplevels(void);
+extern Object gtk_widget_get_style_context(Object);
+extern void gtk_style_context_add_class(Object, const char *);
+extern void gtk_style_context_remove_class(Object, const char *);
+extern Object gtk_css_provider_new(void);
+extern int gtk_css_provider_load_from_path(Object, const char *, void **error);
+extern void gtk_style_context_add_provider_for_screen(Object screen, Object provider, unsigned priority);
+extern Object gtk_widget_get_window(Object);
+extern Object gdk_display_get_default(void);
+extern Object gdk_display_get_default_seat(Object);
+extern Object gdk_screen_get_default(void);
+extern struct wl_display *gdk_wayland_display_get_wl_display(Object);
+extern struct wl_seat *gdk_wayland_seat_get_wl_seat(Object);
+extern struct wl_surface *gdk_wayland_window_get_wl_surface(Object);
+
+// Phosh's own, for its plugins
+extern Object phosh_shell_get_default(void);
+extern int phosh_shell_get_locked(Object);
+
+// ---- the list of windows (wlr-foreign-toplevel-management-unstable-v1) ------
+
+struct wl_proxy;
+struct wl_array { size_t size, alloc; void *data; };
+struct wl_interface { const char *name; int version, method_count; const struct wl_message *methods; int event_count; const struct wl_message *events; };
+struct wl_message { const char *name, *signature; const struct wl_interface **types; };
+extern const struct wl_interface wl_registry_interface, wl_seat_interface, wl_output_interface, wl_surface_interface;
+extern struct wl_proxy *wl_proxy_marshal_constructor(struct wl_proxy *, uint32_t op, const struct wl_interface *, ...);
+extern struct wl_proxy *wl_proxy_marshal_constructor_versioned(struct wl_proxy *, uint32_t op, const struct wl_interface *, uint32_t version, ...);
+extern void wl_proxy_marshal(struct wl_proxy *, uint32_t op, ...);
+extern int wl_proxy_add_listener(struct wl_proxy *, void (**)(void), void *data);
+extern void wl_proxy_destroy(struct wl_proxy *);
+enum { WL_DISPLAY_GET_REGISTRY = 1, WL_REGISTRY_BIND = 0, WL_SURFACE_COMMIT = 6 };
+enum { HANDLE_ACTIVATE = 4, HANDLE_DESTROY = 7, HANDLE_SET_FULLSCREEN = 8, STATE_ACTIVATED = 2, STATE_FULLSCREEN = 3 };
+
+static const struct wl_interface handle_interface;
+static const struct wl_interface *none[] = { NULL, NULL, NULL, NULL };
+static const struct wl_interface *a_handle[] = { &handle_interface };
+static const struct wl_interface *a_seat[] = { &wl_seat_interface };
+static const struct wl_interface *an_output[] = { &wl_output_interface };
+static const struct wl_interface *a_rectangle[] = { &wl_surface_interface, NULL, NULL, NULL, NULL };
+static const struct wl_message handle_requests[] = {
+  { "set_maximized", "", none }, { "unset_maximized", "", none }, { "set_minimized", "", none }, { "unset_minimized", "", none },
+  { "activate", "o", a_seat }, { "close", "", none }, { "set_rectangle", "oiiii", a_rectangle }, { "destroy", "", none },
+  { "set_fullscreen", "2?o", an_output }, { "unset_fullscreen", "2", none },
+};
+static const struct wl_message handle_events[] = {
+  { "title", "s", none }, { "app_id", "s", none }, { "output_enter", "o", an_output }, { "output_leave", "o", an_output },
+  { "state", "a", none }, { "done", "", none }, { "closed", "", none },
+};
+static const struct wl_interface handle_interface = { "zwlr_foreign_toplevel_handle_v1", 2, 10, handle_requests, 7, handle_events };
+static const struct wl_message manager_requests[] = { { "stop", "", none } };
+static const struct wl_message manager_events[] = { { "toplevel", "n", a_handle }, { "finished", "", none } };
+static const struct wl_interface manager_interface = { "zwlr_foreign_toplevel_manager_v1", 2, 1, manager_requests, 2, manager_events };
+
+typedef struct Window { struct wl_proxy *handle; bool omarchy, activated, fullscreen, asked; } Window;
+
+// ---- what is known ----------------------------------------------------------
+
+/** Phosh's own surfaces by their type's name. Each lives as long as its pointer here. */
+enum { HOME, HOME_BACK, PANEL, PANEL_BACK, SURFACES };
+static Object surfaces[SURFACES];
+static Window *omarchy; // its window, while it has one
+static Window *latest;  // the window last in front, a phone app's or Omarchy's; a prompt or the lock over it changes nothing
+static bool waiting = true;  // no Omarchy window, but one is expected
+static bool leaving;    // Phosh's home is folding to show Omarchy
+static bool pulled;     // Phosh's panel is down over Omarchy
+static unsigned waiting_timer, arrange_idle, search_timer, reload_timer;
+static Object colours;
+static const char *colours_path;
+
+static bool locked(void) {
+  Object shell = phosh_shell_get_default();
+  return shell && phosh_shell_get_locked(shell);
+}
+
+static int number(Object object, const char *property) {
+  int value = -1;
+  g_object_get(object, property, &value, NULL);
+  return value;
+}
+
+// ---- where Phosh's bars are -------------------------------------------------
+
+enum { LAYER_BOTTOM = 1, LAYER_TOP = 2 };
+
+static void commit(Object widget) {
+  Object window = gtk_widget_get_window(widget);
+  struct wl_surface *surface = window ? gdk_wayland_window_get_wl_surface(window) : NULL;
+  if (surface) wl_proxy_marshal((struct wl_proxy *)surface, WL_SURFACE_COMMIT);
+}
+
+static void sink(Object surface, bool under) {
+  // over the lock Phosh has them in the overlay layer, and there they stay
+  int layer = number(surface, "layer");
+  if (layer != (under ? LAYER_TOP : LAYER_BOTTOM)) return;
+  g_object_set(surface, "layer", under ? LAYER_BOTTOM : LAYER_TOP, NULL);
+  commit(surface);
+}
+
+static int arrange(void *_) {
+  arrange_idle = 0;
+  bool front = omarchy && latest == omarchy;
+  for (int i = 0; i < SURFACES; i++) {
+    if (surfaces[i]) sink(surfaces[i], front && !(pulled && (i == PANEL || i == PANEL_BACK)));
+  }
+  for (int i = HOME; i <= HOME_BACK; i++) {
+    if (!surfaces[i]) continue;
+    Object style = gtk_widget_get_style_context(surfaces[i]);
+    (omarchy || waiting ? gtk_style_context_add_class : gtk_style_context_remove_class)(style, "omarchy");
+  }
+  return 0;
+}
+
+static void arrange_soon(void) {
+  if (!arrange_idle) arrange_idle = g_idle_add(arrange, NULL);
+}
+
+// ---- home -------------------------------------------------------------------
+
+enum { FOLDED = 0, UNFOLDED = 1 }; // PhoshHomeState and PhoshTopPanelState
+
+static void bring_omarchy(void) {
+  Object display = gdk_display_get_default();
+  Object seat = display ? gdk_display_get_default_seat(display) : NULL;
+  if (omarchy && seat) wl_proxy_marshal(omarchy->handle, HANDLE_ACTIVATE, gdk_wayland_seat_get_wl_seat(seat));
+}
+
+static int go_home(void *_) {
+  if (!omarchy || !surfaces[HOME] || number(surfaces[HOME], "state") != UNFOLDED) return 0;
+  leaving = true;
+  g_object_set(surfaces[HOME], "state", FOLDED, NULL);
+  bring_omarchy();
+  return 0;
+}
+
+static void home_changed(void) {
+  int state = number(surfaces[HOME], "state");
+  // Phosh is in the middle of its own change here, so ours comes after it
+  if (state == UNFOLDED && omarchy) g_idle_add(go_home, NULL);
+  if (state == FOLDED && leaving) {
+    leaving = false;
+    bring_omarchy(); // the home screen had the keyboard until now
+  }
+}
+
+// ---- the panel, pulled down over Omarchy ------------------------------------
+
+static int pull_failed(void *_) {
+  if (pulled && surfaces[PANEL] && number(surfaces[PANEL], "state") == FOLDED) pulled = false, arrange_soon();
+  return 0;
+}
+
+static void pull_panel(Object action, void *parameter, void *_) {
+  if (!surfaces[PANEL] || locked()) return;
+  pulled = true;
+  arrange(NULL);
+  g_signal_emit_by_name(surfaces[PANEL], "activated"); // as a click on Phosh's top bar
+  g_timeout_add(1500, pull_failed, NULL);
+}
+
+static void panel_changed(void) {
+  if (pulled && number(surfaces[PANEL], "state") == FOLDED) pulled = false, arrange_soon();
+}
+
+static void bus_ready(Object connection, const char *name, void *_) {
+  static const ActionEntry entries[] = { { "notifications", pull_panel, NULL, NULL, NULL, { 0 } } };
+  Object group = g_simple_action_group_new();
+  g_action_map_add_action_entries(group, entries, 1, NULL);
+  g_dbus_connection_export_action_group(connection, "/dev/omarchy/Phosh", group, NULL);
+}
+
+// ---- windows ----------------------------------------------------------------
+
+static int waited(void *_) {
+  waiting_timer = 0;
+  waiting = false;
+  arrange_soon();
+  return 0;
+}
+
+static void wait_for_omarchy(void) {
+  waiting = true;
+  if (waiting_timer) g_source_remove(waiting_timer);
+  waiting_timer = g_timeout_add(GRACE_MS, waited, NULL);
+}
+
+static void on_text(void *data, void *handle, const char *text) {}
+static void on_output(void *data, void *handle, void *output) {}
+static void on_app_id(void *data, void *handle, const char *id) {
+  ((Window *)data)->omarchy = strcmp(id, APP_ID) == 0;
+}
+static void on_state(void *data, void *handle, struct wl_array *states) {
+  Window *window = data;
+  window->activated = window->fullscreen = false;
+  for (size_t i = 0; i < states->size / 4; i++) {
+    uint32_t state = ((uint32_t *)states->data)[i];
+    window->activated |= state == STATE_ACTIVATED;
+    window->fullscreen |= state == STATE_FULLSCREEN;
+  }
+}
+static void on_done(void *data, void *handle) {
+  Window *window = data;
+  if (window->activated) latest = window;
+  // the compositor takes full screen from a window when another opens over it; once each time it is back
+  if (window->omarchy && window->activated && !window->fullscreen && !window->asked) {
+    window->asked = true;
+    wl_proxy_marshal(window->handle, HANDLE_SET_FULLSCREEN, NULL);
+  }
+  if (!window->activated || window->fullscreen) window->asked = false;
+  if (window->omarchy && omarchy != window) {
+    omarchy = window;
+    waiting = false;
+    if (waiting_timer) g_source_remove(waiting_timer), waiting_timer = 0;
+    g_idle_add(go_home, NULL); // Phosh opened its home while there was no window
+  }
+  arrange_soon();
+}
+static void on_closed(void *data, void *handle) {
+  Window *window = data;
+  if (latest == window) latest = NULL;
+  if (omarchy == window) omarchy = NULL, wait_for_omarchy();
+  wl_proxy_marshal(window->handle, HANDLE_DESTROY);
+  wl_proxy_destroy(window->handle);
+  free(window);
+  arrange_soon();
+}
+
+static void on_toplevel(void *data, void *manager, struct wl_proxy *handle) {
+  static void (*listener[])(void) = {
+    (void (*)(void))on_text, (void (*)(void))on_app_id, (void (*)(void))on_output, (void (*)(void))on_output,
+    (void (*)(void))on_state, (void (*)(void))on_done, (void (*)(void))on_closed,
+  };
+  Window *window = calloc(1, sizeof *window);
+  if (!window) return;
+  window->handle = handle;
+  wl_proxy_add_listener(handle, listener, window);
+}
+static void on_finished(void *data, void *manager) {}
+
+static void on_global(void *data, struct wl_proxy *registry, uint32_t name, const char *interface, uint32_t version) {
+  static void (*listener[])(void) = { (void (*)(void))on_toplevel, (void (*)(void))on_finished };
+  if (strcmp(interface, manager_interface.name) != 0 || version < 2) return;
+  struct wl_proxy *manager = wl_proxy_marshal_constructor_versioned(registry, WL_REGISTRY_BIND, &manager_interface, 2, name, manager_interface.name, 2, NULL);
+  if (manager) wl_proxy_add_listener(manager, listener, NULL);
+}
+static void on_global_remove(void *data, struct wl_proxy *registry, uint32_t name) {}
+
+// ---- colours ----------------------------------------------------------------
+
+static int load_colours(void *_) {
+  reload_timer = 0;
+  gtk_css_provider_load_from_path(colours, colours_path, NULL);
+  return 0;
+}
+static void colours_changed(void) {
+  if (!reload_timer) reload_timer = g_timeout_add(150, load_colours, NULL);
+}
+
+// ---- start ------------------------------------------------------------------
+
+static void surface_destroyed(Object widget, void *slot);
+
+static int find_surfaces(void *_) {
+  static const char *const types[SURFACES] = { "PhoshHome", "PhoshBackground", "PhoshTopPanel", "PhoshTopPanelBg" };
+  static int tries;
+  bool missing = false;
+  List *windows = gtk_window_list_toplevels();
+  for (int i = 0; i < SURFACES; i++) {
+    if (surfaces[i]) continue;
+    for (List *l = windows; l; l = l->next) {
+      const char *type = g_type_name_from_instance(l->data);
+      // the wallpaper is a PhoshBackground too, in the lowest layer
+      if (!type || strcmp(type, types[i]) != 0 || (i == HOME_BACK && number(l->data, "layer") < LAYER_BOTTOM)) continue;
+      surfaces[i] = l->data;
+      g_signal_connect_data(l->data, "destroy", (void (*)(void))surface_destroyed, &surfaces[i], NULL, 0);
+      g_signal_connect_data(l->data, "notify::layer", (void (*)(void))arrange_soon, NULL, NULL, 0);
+      if (i == HOME) g_signal_connect_data(l->data, "notify::state", (void (*)(void))home_changed, NULL, NULL, 0);
+      if (i == PANEL) g_signal_connect_data(l->data, "notify::state", (void (*)(void))panel_changed, NULL, NULL, 0);
+      break;
+    }
+    missing |= !surfaces[i];
+  }
+  g_list_free(windows);
+  arrange_soon();
+  if (missing && ++tries < 300) return 1;
+  fprintf(stderr, "omarchy-phosh: home %s, home bar %s, top bar %s\n", surfaces[HOME] ? "found" : "missing", surfaces[HOME_BACK] ? "found" : "missing", surfaces[PANEL] ? "found" : "missing");
+  tries = 0;
+  search_timer = 0;
+  return 0;
+}
+
+/** Phosh makes its bars anew when its screen changes. */
+static void surface_destroyed(Object widget, void *slot) {
+  *(Object *)slot = NULL;
+  if (!search_timer) search_timer = g_timeout_add(200, find_surfaces, NULL);
+}
+
+static int start(void *_) {
+  static void (*listener[])(void) = { (void (*)(void))on_global, (void (*)(void))on_global_remove };
+  static int tries;
+  Object display = gdk_display_get_default();
+  if (!display) return ++tries < 600; // Phosh is still starting
+  if (colours_path) {
+    colours = gtk_css_provider_new();
+    load_colours(NULL);
+    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(), colours, 700); // over the application's, under the user's
+    Object monitor = g_file_monitor_file(g_file_new_for_path(colours_path), 1 << 3 /* WATCH_MOVES */, NULL, NULL);
+    if (monitor) g_signal_connect_data(monitor, "changed", (void (*)(void))colours_changed, NULL, NULL, 0);
+  }
+  struct wl_proxy *registry = wl_proxy_marshal_constructor((struct wl_proxy *)gdk_wayland_display_get_wl_display(display), WL_DISPLAY_GET_REGISTRY, &wl_registry_interface, NULL);
+  if (registry) wl_proxy_add_listener(registry, listener, NULL);
+  search_timer = g_timeout_add(100, find_surfaces, NULL);
+  wait_for_omarchy();
+  g_bus_own_name(2 /* session */, "dev.omarchy.Phosh", 0, bus_ready, NULL, NULL, NULL, NULL);
+  return 0;
+}
+
+/** Runs as Phosh loads. What Phosh starts itself gets the environment omarchy-phosh found. */
+__attribute__((constructor)) static void loaded(void) {
+  const char *before = getenv("OMARCHY_PHOSH_PRELOAD");
+  if (!before) return; // not started by omarchy-phosh
+  before = strdup(before);
+  if (*before) setenv("LD_PRELOAD", before, 1);
+  else unsetenv("LD_PRELOAD");
+  unsetenv("OMARCHY_PHOSH_PRELOAD");
+  const char *css = getenv("OMARCHY_PHOSH_CSS");
+  if (css) colours_path = strdup(css);
+  unsetenv("OMARCHY_PHOSH_CSS");
+  g_timeout_add(50, start, NULL);
+}

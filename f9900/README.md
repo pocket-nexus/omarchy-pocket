@@ -1,8 +1,8 @@
 # Omarchy Pocket on the f9900
 
-The f9900 is a phone with a 720 x 540 touch panel, a letter keyboard and Droidian. Omarchy Pocket is its default desktop: it starts with the session and fills the screen after the lock screen.
+The f9900 is a phone with a 720 x 540 touch panel, a letter keyboard and Droidian. Omarchy Pocket is its desktop: the lock screen after start, and the home screen behind it.
 
-It runs **inside the phone's own desktop** (Phosh on phoc), as one full-screen window. Phosh keeps what a phone needs: calls, messages, mobile data, notifications, the lock screen, sleep. They appear over the shell. Nothing is installed as root, and no system file changes.
+The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keeps what a phone needs: the lock's password check, calls, notifications, SIM and system prompts, sleep. Omarchy's shell is a full-screen window, and `f9900/phosh` puts it in the place of Phosh's home screen. Nothing is installed as root, and no system file changes.
 
 ## Use
 
@@ -15,16 +15,17 @@ It runs **inside the phone's own desktop** (Phosh on phoc), as one full-screen w
 | Swipe sideways | the next workspace |
 | Back | up one level, or closes the panel |
 
-Phosh's own edge swipes still work: up from the bottom edge shows the running apps.
+In one of the phone's own apps, swipe up from the bottom edge to come back to Omarchy. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
 
-To leave it, choose System > Phone Home Screen, or run one of these in a terminal or over ssh:
+In a terminal or over ssh:
 
 ```sh
-omarchy-pocket-session home   # the phone's home screen, until the next start
-omarchy-pocket-session show   # back again; the Omarchy Pocket icon does the same
-omarchy-pocket-session off    # it no longer starts by itself
-omarchy-pocket-session on     # the default desktop again
+omarchy-pocket-session off    # the phone as it was: Phosh's own home and lock screen
+omarchy-pocket-session on     # Omarchy again
+omarchy-pocket-session status
 ```
+
+Both lock the screen, because Phosh starts anew; open apps stay open.
 
 ## Build and install
 
@@ -39,11 +40,22 @@ bun tools/f9900.ts remove <ssh-host>   # takes everything off again
 
 The build needs zig and cargo-zigbuild, ImageMagick and xz. `install` copies only the files that changed.
 
+## Inside Phosh
+
+`50-omarchy.conf` has the user's service manager start Phosh through `f9900/phosh/omarchy-phosh`, which adds three things:
+
+- **The library** `omarchy-phosh.c`. Whatever opens Phosh's home (a swipe up, the last app closing) folds it again and brings Omarchy to the front. While Omarchy is in front, Phosh's two bars lie under it; otherwise a touch at the screen's edge draws them over Omarchy's own bar.
+- **The lock screen** `lockscreen.ui`, laid out as Omarchy's. It has every id and handler of Phosh 0.49's own, so the password check is Phosh's.
+- **The colours** of the current theme (`daemon/phosh-style.ts`), which change with it.
+
+A Phosh that cannot start is a phone without a lock. So the starter goes back to plain Phosh when a part is missing, or at the third start within a minute. With no Omarchy window for 20 seconds, Phosh's own home screen shows.
+
 ## What differs from the other devices
 
 - **Display and input**: `host/src/window.rs`, `gpu_wayland.rs` and `f9900.rs` (feature `wayland`) replace KMS and evdev. The shell ticks at 60 Hz while something moves, 10 Hz after eight idle seconds, and 2 Hz while it is covered or the screen is off.
 - **Daemon**: `daemon/f9900.ts` reads sound through `pactl`, brightness from gnome-settings-daemon and the signal from ModemManager (read only).
 - **Menu**: `shell/src/phone-menu.ts` keeps the rows that work here. Omarchy's Install, Remove and Update need pacman, and its Hyprland settings need Hyprland.
+- **Open apps**: `host/src/toplevels.rs` lists, focuses and closes the phone's windows (`f9900-omarchy --windows`).
 - **Commands**: `f9900/bin` and `daemon/f9900-cli.ts` stand in for Omarchy's scripts.
 - **Applets**: Weather, Hacker News, Maps and GitHub. X, Spotify and the Store need service code that is not public; YouTube and Podcasts need ffmpeg.
 - **Not here**: the pinyin input method (the phone has no Rime data) and voice input.

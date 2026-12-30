@@ -14,11 +14,13 @@
 //   omarchy-launch-screensaver
 //   omarchy-capture-screenshot [-q]                    the shell's panel as a PNG in ~/Pictures
 //   omarchy-pocket-term [--title=T] [--dir=D] [-e cmd args...]
+//   omarchy-pocket-dress                               the theme and its background on the phone's lock and bars
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { OMARCHY_PATH, RUNTIME, shellPath } from "./paths.ts";
 import { backgrounds, isFile, isLight, paths, picturesIn, themes, userDir, writeAtomic } from "./f9900.ts";
+import { phoshStyle } from "./phosh-style.ts";
 
 const HOME = process.env.HOME ?? "/home/f9900";
 const at = paths(HOME, OMARCHY_PATH);
@@ -77,10 +79,25 @@ function link(target: string, path: string) {
 /** The theme's pictures and the user's own for it. */
 const choices = () => [...backgrounds(themeDir()), ...picturesIn(join(HOME, ".config", "omarchy", "backgrounds", themeName()))];
 
+const gsettings = (...words: string[]) => void Bun.spawnSync(["gsettings", "set", ...words], { stdio: ["ignore", "ignore", "ignore"] });
+
+/** Phosh in the theme's colours over its background (f9900/phosh). The
+ *  wallpapers are the user's own again once that is off (omarchy-pocket-session). */
+function dress() {
+  const picture = background();
+  const uri = picture && Bun.pathToFileURL(picture).href;
+  writeAtomic(join(at.current, "phosh.css"), phoshStyle(read(join(themeDir(), "colors.toml")), read(join(themeDir(), "shell.lock.toml")), uri));
+  if (!picture || !existsSync(join(HOME, ".config/systemd/user/mobi.phosh.Shell.service.d/50-omarchy.conf"))) return;
+  gsettings("org.gnome.desktop.background", "picture-uri", uri);
+  gsettings("org.gnome.desktop.background", "picture-uri-dark", uri);
+  gsettings("org.gnome.desktop.screensaver", "picture-uri", uri);
+}
+
 async function setBackground(picture: string) {
   const path = resolve(picture);
   if (!isFile(path)) die(`File does not exist: ${path}`);
   link(path, join(at.current, "background"));
+  dress();
   await call(["background", "set", path]);
 }
 
@@ -97,8 +114,9 @@ async function setTheme(wanted: string) {
   // the phone's own apps go dark or light with it, unless the user turned that off
   if (!existsSync(join(at.toggles, "phone-colors-off"))) {
     const scheme = isLight(read(join(dir, "colors.toml"))) ? "prefer-light" : "prefer-dark";
-    Bun.spawnSync(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme], { stdio: ["ignore", "ignore", "ignore"] });
+    gsettings("org.gnome.desktop.interface", "color-scheme", scheme);
   }
+  dress();
   await call(["omarchy.indicators", "refresh"]);
   if (picture) await call(["background", "set", picture]);
 }
@@ -279,6 +297,9 @@ switch (name) {
     break;
   case "omarchy-capture-screenshot":
     await screenshot();
+    break;
+  case "omarchy-pocket-dress":
+    dress();
     break;
   case "omarchy-pocket-term":
     await terminal(args);

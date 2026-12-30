@@ -50,6 +50,12 @@ export const PROVIDERS: Record<string, { script: string; icon: string; action(va
     icon: "\u{f17c}",
     action: (value) => `omarchy-kernel set ${quote(value)}`,
   },
+  // the f9900's open apps (f9900/bin/omarchy-pocket-windows), each to switch to and to close
+  "phone-windows": {
+    script: "omarchy-pocket-windows rows",
+    icon: "\u{f05b0}",
+    action: (value) => `omarchy-pocket-windows ${quote(value)}`,
+  },
   languages: {
     script: `current=$(omarchy-language 2>/dev/null); omarchy-language list 2>/dev/null | while IFS=$'\t' read -r name code english; do [[ -z $code ]] && continue; printf '%s\t%s\t%s\t%s\n' "$name" "$code" "$current" "$english"; done`,
     icon: "\u{f1ab}",

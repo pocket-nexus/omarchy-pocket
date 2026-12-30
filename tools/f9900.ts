@@ -4,7 +4,7 @@
 // user's service manager.
 //
 //   bun tools/f9900.ts libs <ssh-host>      copy libEGL and libGLESv2 from the phone for the linker
-//   bun tools/f9900.ts build [part...]      host, shell, daemon, themes, applets (all of them at once)
+//   bun tools/f9900.ts build [part...]      host, shell, daemon, themes, applets, phosh (all of them at once)
 //   bun tools/f9900.ts bun <version>        the official Bun for the phone, checked against its release's sums
 //   bun tools/f9900.ts install <ssh-host>   copy what changed and make it the default desktop
 //   bun tools/f9900.ts remove <ssh-host>    take it off again; the phone's own home screen is back
@@ -15,8 +15,10 @@
 //
 //   ~/.local/share/omarchy-pocket           programs, shell, commands (bin/), Omarchy's themes
 //   ~/.config/systemd/user/omarchy-pocket*  the two units
+//   ~/.config/systemd/user/mobi.phosh.Shell.service.d/50-omarchy.conf   Phosh with Omarchy in it (f9900/phosh)
 //   ~/.local/share/applications/dev.omarchy.pocket.desktop and its icon
-//   ~/.local/bin/omarchy-pocket-session     home, show, off, on (f9900/bin)
+//   ~/.local/share/fonts/omarchy            JetBrainsMono Nerd Font, for the lock screen
+//   ~/.local/bin/omarchy-pocket-session     on, off, status (f9900/bin)
 import { $ } from "bun";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -37,7 +39,7 @@ const HOME = ".local/share/omarchy-pocket";
 const COMMANDS = [
   "omarchy-shell", "omarchy-theme-list", "omarchy-theme-current", "omarchy-theme-switcher", "omarchy-theme-set", "omarchy-theme-bg-set",
   "omarchy-theme-bg-next", "omarchy-theme-bg-switcher", "omarchy-bar", "omarchy-toggle-bar", "omarchy-toggle-screensaver",
-  "omarchy-launch-screensaver", "omarchy-capture-screenshot", "omarchy-pocket-term",
+  "omarchy-launch-screensaver", "omarchy-capture-screenshot", "omarchy-pocket-term", "omarchy-pocket-dress",
 ];
 
 async function libs(host: string) {
@@ -154,7 +156,13 @@ async function applets() {
   });
 }
 
-const PARTS: Record<string, () => Promise<unknown>> = { host, shell, daemon, themes, applets };
+/** The library omarchy-phosh loads into Phosh. What it uses of GTK, GLib and libwayland is Phosh's, so those names stay open here. */
+async function phosh() {
+  mkdirSync(join(OUT, "phosh"), { recursive: true });
+  await $`zig cc -target aarch64-linux-gnu.2.36 -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Werror -shared -fPIC -fvisibility=hidden -Wl,-z,undefs -Wl,-soname,omarchy-phosh.so -s -o ${join(OUT, "phosh", "omarchy-phosh.so")} ${join(ROOT, "f9900", "phosh", "omarchy-phosh.c")}`;
+}
+
+const PARTS: Record<string, () => Promise<unknown>> = { host, shell, daemon, themes, applets, phosh };
 
 /** Everything as it will lie under the phone's home. */
 function stage(home: string): string {
@@ -175,6 +183,13 @@ function stage(home: string): string {
   for (const file of ["omarchy-pocketd.js", "cli.js", "ghostty-vt.wasm"]) put(join(DAEMON, file), join(app, file));
   for (const file of readdirSync(join(ROOT, "f9900", "bin"))) put(join(ROOT, "f9900", "bin", file), join(app, "bin", file), 0o755);
   for (const name of COMMANDS) symlinkSync("run", join(app, "bin", name));
+  put(join(OUT, "phosh", "omarchy-phosh.so"), join(app, "phosh", "omarchy-phosh.so"), 0o755);
+  put(join(ROOT, "f9900", "phosh", "omarchy-phosh"), join(app, "phosh", "omarchy-phosh"), 0o755);
+  for (const file of ["lockscreen.ui", "50-omarchy.conf"]) put(join(ROOT, "f9900", "phosh", file), join(app, "phosh", file));
+  const packages = join(ROOT, ".cache", "omarchy");
+  const nerd = readdirSync(packages).find((d) => /^ttf-jetbrains-mono-nerd-basic-.*-any$/.test(d));
+  if (!nerd) throw new Error("no JetBrainsMono Nerd Font; run: bun tools/omarchy-assets.ts");
+  for (const face of ["Regular", "Bold"]) put(join(packages, nerd, "usr/share/fonts/TTF", `JetBrainsMonoNerdFont-${face}.ttf`), join(dir, ".local/share/fonts/omarchy", `JetBrainsMonoNerdFont-${face}.ttf`));
   for (const file of readdirSync(join(ROOT, "f9900", "units"))) put(join(ROOT, "f9900", "units", file), join(dir, ".config/systemd/user", file));
   const desktop = join(dir, ".local/share/applications/dev.omarchy.pocket.desktop");
   put(join(ROOT, "f9900", "dev.omarchy.pocket.desktop"), desktop);
@@ -221,6 +236,7 @@ rm -rf $new && mkdir -p $new && tar --no-same-owner -xJf ${cache} -C $new
 rm -rf $new ${cache}
 mkdir -p .config/omarchy # the daemon watches shell.json there
 systemctl --user daemon-reload
+fc-cache .local/share/fonts
 [ -e .local/state/omarchy/current/theme.name ] || ${HOME}/bin/omarchy-theme-set tokyo-night
 ${enable ? `${session} on\nsystemctl --user try-restart omarchy-pocketd.service omarchy-pocket.service` : ""}
 `;
@@ -228,7 +244,7 @@ ${enable ? `${session} on\nsystemctl --user try-restart omarchy-pocketd.service 
 }
 
 async function remove(ssh: string) {
-  await $`ssh ${ssh} ${`systemctl --user disable --now omarchy-pocket.service omarchy-pocketd.service; rm -rf ${HOME} .cache/omarchy-pocket .cache/omarchy-pocket-install .config/systemd/user/omarchy-pocket.service .config/systemd/user/omarchy-pocketd.service .local/share/applications/dev.omarchy.pocket.desktop .local/share/icons/hicolor/scalable/apps/dev.omarchy.pocket.svg .local/bin/omarchy-pocket-session; systemctl --user daemon-reload; gsettings reset org.gnome.desktop.interface color-scheme`}`;
+  await $`ssh ${ssh} ${`${HOME}/bin/omarchy-pocket-session off; rm -rf ${HOME} .local/share/fonts/omarchy .cache/omarchy-pocket .cache/omarchy-pocket-install .config/systemd/user/omarchy-pocket.service .config/systemd/user/omarchy-pocketd.service .local/share/applications/dev.omarchy.pocket.desktop .local/share/icons/hicolor/scalable/apps/dev.omarchy.pocket.svg .local/bin/omarchy-pocket-session; systemctl --user daemon-reload; gsettings reset org.gnome.desktop.interface color-scheme`}`;
 }
 
 const [command, ...args] = process.argv.slice(2);

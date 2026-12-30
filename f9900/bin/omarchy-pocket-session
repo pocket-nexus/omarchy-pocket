@@ -1,22 +1,63 @@
 #!/bin/bash
-# Omarchy Pocket as this phone's desktop. It runs full screen over the
-# phone's own (Phosh), which keeps calls, messages, notifications and the lock.
+# Omarchy Pocket as this phone's desktop: its home screen and the look of its
+# lock. The phone's own shell (Phosh) runs underneath and does the lock's
+# password check, calls, notifications and sleep (f9900/phosh).
 #
-#   omarchy-pocket-session home       leave it for the phone's home screen, until `show`
-#   omarchy-pocket-session show       bring it up again (its icon on the home screen does this)
-#   omarchy-pocket-session off        out of the way for good: it no longer starts by itself
-#   omarchy-pocket-session on         the default desktop again, now and at every start
+#   omarchy-pocket-session on             the default desktop, now and at every start
+#   omarchy-pocket-session off            the phone as it was: Phosh's own home and lock screen
 #   omarchy-pocket-session status
+#   omarchy-pocket-session notifications  pull the phone's panel down
+#   omarchy-pocket-session show           bring Omarchy's window up if it was stopped
 #   omarchy-pocket-session lock | reboot | shutdown     the phone's own
 units=(omarchy-pocketd.service omarchy-pocket.service)
+app=$HOME/.local/share/omarchy-pocket
+dropin=$HOME/.config/systemd/user/mobi.phosh.Shell.service.d/50-omarchy.conf
+wallpapers=$HOME/.local/state/omarchy/phone-wallpapers
+
 manager() { busctl --user call org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager "$1" >/dev/null; }
+phosh() { systemctl --user show -P MainPID mobi.phosh.Shell.service; }
+# whether the running Phosh has the library and the lock screen as they are on disk now
+dressed() {
+  local pid; pid=$(phosh)
+  grep -q "$app/phosh/omarchy-phosh.so$" "/proc/$pid/maps" 2>/dev/null &&
+    (($(stat -c %Z "$app/phosh/lockscreen.ui") <= $(date +%s) - $(ps -o etimes= -p "$pid")))
+}
+# its unit starts it again at once; open apps stay, the screen is locked
+restart_phosh() { systemctl --user daemon-reload; local pid; pid=$(phosh); ((pid > 0)) && kill "$pid"; }
+
+save_wallpapers() {
+  [[ -e $wallpapers ]] && return
+  mkdir -p "${wallpapers%/*}"
+  for key in "background picture-uri" "background picture-uri-dark" "screensaver picture-uri"; do
+    echo "$key $(gsettings get org.gnome.desktop.$key)"
+  done >"$wallpapers"
+}
+restore_wallpapers() {
+  [[ -e $wallpapers ]] || return
+  while read -r schema key value; do gsettings set "org.gnome.desktop.$schema" "$key" "$value"; done <"$wallpapers"
+  rm "$wallpapers"
+}
+
 case $1 in
-  home) systemctl --user stop omarchy-pocket.service ;;
-  # running already: Phosh brings its window up when its icon is tapped
+  on)
+    save_wallpapers
+    mkdir -p "${dropin%/*}"
+    ln -sfn "$app/phosh/50-omarchy.conf" "$dropin"
+    "$app/bin/omarchy-pocket-dress"
+    systemctl --user enable --now "${units[@]}"
+    dressed || restart_phosh ;;
+  off)
+    systemctl --user disable --now "${units[@]}"
+    restore_wallpapers
+    [[ -L $dropin ]] || exit 0
+    rm "$dropin"
+    rmdir --ignore-fail-on-non-empty "${dropin%/*}"
+    restart_phosh ;;
+  status)
+    systemctl --user is-active "${units[@]}"; systemctl --user is-enabled "${units[@]}"
+    dressed && echo "home and lock screen: Omarchy" || echo "home and lock screen: Phosh" ;;
   show) systemctl --user start omarchy-pocket.service ;;
-  off) systemctl --user disable --now "${units[@]}" ;;
-  on) systemctl --user enable --now "${units[@]}" ;;
-  status) systemctl --user is-active "${units[@]}"; systemctl --user is-enabled "${units[@]}" ;;
+  notifications) gdbus call --session --dest dev.omarchy.Phosh --object-path /dev/omarchy/Phosh --method org.gtk.Actions.Activate notifications '[]' '{}' >/dev/null ;;
   lock) busctl --user call org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver Lock >/dev/null ;;
   reboot) manager Reboot ;;
   shutdown) manager Shutdown ;;

@@ -1,0 +1,28 @@
+#!/bin/bash
+# Starts the phone's Phosh with Omarchy in it: its lock screen, its colours,
+# and Omarchy for a home screen (omarchy-phosh.c). 50-omarchy.conf puts this
+# in the place of Phosh's own command.
+#
+# The phone must always come up with a working lock. So if any part is
+# missing, or Phosh has had to start again and again, this starts it plain.
+here=$(dirname "$(readlink -f "$0")")
+phosh=/usr/libexec/phosh
+library=$here/omarchy-phosh.so
+layout=$here/lockscreen.ui
+starts=${XDG_RUNTIME_DIR:-/run/user/$UID}/omarchy-phosh.starts
+
+now=$(cut -d. -f1 /proc/uptime)
+recent=()
+while read -r at; do ((now - at < 60)) && recent+=("$at"); done 2>/dev/null <"$starts"
+printf '%s\n' "${recent[@]}" "$now" | grep . >"$starts"
+
+if ((${#recent[@]} >= 2)) || [[ ! -r $library || ! -r $layout ]]; then
+  echo "omarchy-phosh: starting Phosh without Omarchy (${#recent[@]} starts in the last minute)" >&2
+  exec "$phosh" "$@"
+fi
+
+export OMARCHY_PHOSH_PRELOAD=$LD_PRELOAD
+export OMARCHY_PHOSH_CSS=$HOME/.local/state/omarchy/current/phosh.css
+# the first entry for a file counts; the phone's own changes to Phosh stay
+export G_RESOURCE_OVERLAYS=/mobi/phosh/ui/lockscreen.ui=$layout${G_RESOURCE_OVERLAYS:+:$G_RESOURCE_OVERLAYS}
+exec env LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD:}$library" "$phosh" "$@"

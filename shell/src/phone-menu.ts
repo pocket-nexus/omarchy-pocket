@@ -23,6 +23,9 @@ export function phoneMenu(menu: MenuItem[]): MenuItem[] {
   const act = (id: string, action: string): MenuItem[] => own(id).map((item) => ({ ...item, action, when: "" }));
   return [
     ...own("apps"),
+    // what Phosh's overview was for: Omarchy is in its place (f9900/phosh)
+    { ...row("windows", "\u{f05b0}", "Open Apps", ""), provider: "phone-windows", when: "omarchy-pocket-windows any" },
+    row("notifications", "\u{f009a}", "Notifications", "omarchy-pocket-session notifications"),
     ...level("learn", [
       ...own("learn.keybindings").map((item) => ({ ...item, action: "", open: "keys" })),
       ...own("learn.omarchy", "learn.hyprland", "learn.arch", "learn.neovim", "learn.bash"),
@@ -45,13 +48,12 @@ export function phoneMenu(menu: MenuItem[]): MenuItem[] {
       row("setup.power", "\u{f00df}", "Brightness", summon("power")),
       ...own("setup.tailscale"),
       row("setup.phone", "\u{f0493}", "Phone Settings", "omarchy-pocket-launch org.gnome.Settings"),
-      row("setup.mobile", "\u{f011c}", "Home Screen Settings", "omarchy-pocket-launch mobi.phosh.MobileSettings"),
+      row("setup.mobile", "\u{f011c}", "Mobile Settings", "omarchy-pocket-launch mobi.phosh.MobileSettings"),
     ]),
     ...own("about"),
     ...level("system", [
       ...own("system.screensaver"),
       ...act("system.lock", "omarchy-pocket-session lock"),
-      row("system.desktop", "\u{f011c}", "Phone Home Screen", "omarchy-pocket-session home"),
       ...act("system.reboot", "omarchy-pocket-session reboot"),
       ...act("system.shutdown", "omarchy-pocket-session shutdown"),
     ]),

@@ -45,6 +45,7 @@ drm = { version = "0.14.1", default-features = false }
 wayland-client = { version = "0.31", optional = true }
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"], optional = true }
 wayland-protocols = { version = "0.32", features = ["client"], optional = true }
+wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
 wayland-egl = { version = "0.32", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -67,4 +68,4 @@ pocket-profile-build.workspace = true
 mesa = []
 # A window of a Wayland desktop in place of KMS and evdev: the f9900 phone
 # (tools/f9900.ts builds with it and `mesa`)
-wayland = ["dep:wayland-client", "dep:wayland-backend", "dep:wayland-protocols", "dep:wayland-egl"]
+wayland = ["dep:wayland-client", "dep:wayland-backend", "dep:wayland-protocols", "dep:wayland-protocols-wlr", "dep:wayland-egl"]
