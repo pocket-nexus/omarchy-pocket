@@ -102,6 +102,14 @@ function barClick(px: number) {
 /** JetBrains Mono's advance at text-xs (12 points) */
 const MONO_XS = 7.2;
 
+/** A finger pulled down from the bar at `px`: the panel of the indicator there, else the menu. */
+export function barPull(px: number) {
+  const at = Math.floor((STAGE_W - STATUS_X - px) / SLOT);
+  const indicator = barIndicators(state())[Math.max(at, 0)];
+  if (indicator) showPanel(indicator.name);
+  else toggleMenu();
+}
+
 const onBar = (py: number) => {
   const top = state()?.bar?.position === "bottom" ? STAGE_H - BAR_H : 0;
   return barShown() && py >= top && py < top + BAR_H;

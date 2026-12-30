@@ -24,6 +24,15 @@ pub fn hold(top: bool, bottom: bool) {
     HELD.store(u8::from(top) | (u8::from(bottom) << 1), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// What the next present of the window draws: bit 0 the bar over the app in
+/// front, bit 1 that alone, for the display does not take the window's frame.
+static BAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Marks whether the next present draws the bar, and whether the window too.
+pub fn draw(bar: bool, window: bool) {
+    BAR.store(u8::from(bar) | (u8::from(!window) << 1), std::sync::atomic::Ordering::Relaxed);
+}
+
 struct Panel {
     role: DisplayRole,
     size: [u32; 2],
@@ -165,10 +174,16 @@ impl DisplayOutput for Display {
                     return Err(DisplayError::Failed);
                 }
                 capture(panel.size);
-                shared.window.borrow_mut().give();
-                if eglSwapBuffers(display, panel.surface) != 1 {
-                    eprintln!("omarchy-pocket: display {} swap: EGL error {:#x}", self.index, eglGetError());
-                    return Err(DisplayError::Failed);
+                let wanted = BAR.load(std::sync::atomic::Ordering::Relaxed);
+                if wanted & 1 != 0 {
+                    bar(panel.size, &mut shared.window.borrow_mut());
+                }
+                if wanted & 2 == 0 {
+                    shared.window.borrow_mut().give();
+                    if eglSwapBuffers(display, panel.surface) != 1 {
+                        eprintln!("omarchy-pocket: display {} swap: EGL error {:#x}", self.index, eglGetError());
+                        return Err(DisplayError::Failed);
+                    }
                 }
             }
         }
@@ -183,6 +198,16 @@ impl DisplayOutput for Display {
     }
     fn vsync(&mut self) -> VsyncSource {
         VsyncSource::Display
+    }
+}
+
+/// The frame's top rows on the bar over the app in front (window/bar.rs).
+fn bar(size: [u32; 2], window: &mut crate::window::Window) {
+    let [width, height] = window.bar_size();
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    unsafe { glReadPixels(0, (size[1] - height) as i32, width as i32, height as i32, GL_RGBA, GL_UNSIGNED_BYTE, pixels.as_mut_ptr().cast()) };
+    if let Err(e) = window.draw_bar(&pixels) {
+        eprintln!("omarchy-pocket: the bar: {e}");
     }
 }
 

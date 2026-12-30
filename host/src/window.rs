@@ -1,14 +1,18 @@
 //! The f9900's window: one full-screen xdg-shell toplevel in the phone's own
 //! desktop (Phosh on phoc), drawn by gpu_wayland.rs. Phosh goes on beneath:
 //! its lock screen, calls and notifications come over this window, and an app
-//! opened from the shell takes the front until it closes. phoc ends a
+//! opened from the shell takes the front, under the shell's bar (window/bar.rs),
+//! until it closes or the bar is touched. phoc ends a
 //! window's full screen when another takes the focus, so the window asks for
 //! it again whenever it is the active one.
 //!
 //! The run loop's clock is here too (`Window::next`): it waits for the
 //! display to take the last frame, for input, or for the next tick's time,
 //! whichever the rate (f9900.rs) calls for.
+mod bar;
+
 use crate::f9900::{Pace, Rate, SharedSeat};
+use bar::Bar;
 use std::{
     cell::RefCell,
     ffi::c_void,
@@ -78,6 +82,9 @@ struct Events {
     touch: Option<WlTouch>,
     density: f64,
     seat: SharedSeat,
+    bar: bar::State,
+    /// the surface the mouse is over
+    pointer_on: Option<WlSurface>,
 }
 
 impl Events {
@@ -92,6 +99,10 @@ pub struct Turn {
     pub present: bool,
     /// the window was not seen until now: whatever it shows is old
     pub again: bool,
+    /// the bar over an app takes a picture now
+    pub bar: bool,
+    /// that bar has just come up: it has no picture yet
+    pub bar_new: bool,
 }
 
 pub struct Window {
@@ -99,6 +110,7 @@ pub struct Window {
     queue: EventQueue<Events>,
     events: Events,
     surface: WlSurface,
+    bar: Option<Bar>,
     pace: Pace,
     hidden: bool,
     /// OMARCHY_POCKET_AWAKE=1: full rate with the screen off too, to test and measure over ssh
@@ -109,7 +121,7 @@ pub type SharedWindow = Rc<RefCell<Window>>;
 
 impl Window {
     /// Opens the window and waits for the compositor to place it.
-    pub fn open(density: u32, hz: u32, seat: SharedSeat) -> io::Result<Self> {
+    pub fn open(density: u32, width: u32, hz: u32, seat: SharedSeat) -> io::Result<Self> {
         // used, or the compiler leaves it out
         CLEAR.with(|room| std::hint::black_box(room as *const Clear));
         let failed = |what: &str, e: &dyn std::fmt::Display| io::Error::other(format!("{what}: {e}"));
@@ -142,11 +154,14 @@ impl Window {
             touch: None,
             density: f64::from(density),
             seat,
+            bar: Default::default(),
+            pointer_on: None,
         };
+        let bar = Bar::new(&globals, &qh, compositor, [width, bar::HEIGHT * density])?;
         while !events.configured {
             queue.blocking_dispatch(&mut events).map_err(|e| failed("the phone's display", &e))?;
         }
-        Ok(Self { connection, queue, events, surface, pace: Pace::new(hz, Instant::now()), hidden: false, awake: std::env::var_os("OMARCHY_POCKET_AWAKE").is_some() })
+        Ok(Self { connection, queue, events, surface, bar, pace: Pace::new(hz, Instant::now()), hidden: false, awake: std::env::var_os("OMARCHY_POCKET_AWAKE").is_some() })
     }
 
     /// libwayland's `wl_display`, for EGL.
@@ -171,6 +186,35 @@ impl Window {
         self.events.given = Some(Instant::now());
     }
 
+    /// The size of the bar's picture: the top of the shell's frame.
+    pub fn bar_size(&self) -> [u32; 2] {
+        self.bar.as_ref().map_or([0; 2], Bar::size)
+    }
+
+    /// Shows the bar's picture over the app in front.
+    pub fn draw_bar(&mut self, pixels: &[u8]) -> io::Result<()> {
+        self.bar.as_mut().map_or(Ok(()), |bar| bar.draw(pixels, &mut self.events.bar, &self.queue.handle()))
+    }
+
+    /// Whether the bar takes a picture now, and whether it has none yet.
+    fn bar_due(&mut self) -> (bool, bool) {
+        // phoc calls every window of a phone active: only full screen tells
+        let covered = self.events.configured && !self.events.fullscreen;
+        let Some(bar) = &mut self.bar else { return (false, false) };
+        bar.show(covered, &mut self.events.bar, &self.queue.handle());
+        if std::mem::take(&mut self.events.bar.touched) && covered {
+            // as the menu's Open Apps brings an app to the front
+            if let Err(e) = crate::toplevels::run("front", "") {
+                eprintln!("omarchy-pocket: the bar's touch: {e}");
+            }
+            // and the whole screen, also where the window had the focus all along
+            if let Some(toplevel) = &self.events.toplevel {
+                toplevel.set_fullscreen(None);
+            }
+        }
+        bar.due(&self.events.bar)
+    }
+
     /// The shell drew something new, or its daemon had something to say.
     pub fn wake(&mut self) {
         self.pace.wake(Instant::now());
@@ -193,7 +237,13 @@ impl Window {
                 self.pace.wake(now);
             }
             let hidden = self.unseen(now);
-            let rate = self.pace.rate(hidden, now);
+            // the window is covered: a finger on the bar is followed at the full
+            // rate, and the bar alone, while it is seen, keeps its clock right
+            let covered = hidden && !self.events.seat.borrow().busy();
+            let rate = match &self.bar {
+                Some(bar) if covered && bar.seen(&self.events.bar, now) => Rate::Idle,
+                _ => self.pace.rate(covered, now),
+            };
             let mut wait = self.pace.wait(rate, now);
             if std::mem::take(&mut self.events.woken) {
                 // input: the next full-rate tick, not the slow one
@@ -209,7 +259,8 @@ impl Window {
                 self.pace.tick(now);
                 let again = self.hidden && !hidden;
                 self.hidden = hidden;
-                return Ok(Turn { present: !hidden && self.events.given.is_none(), again });
+                let (bar, bar_new) = self.bar_due();
+                return Ok(Turn { present: !hidden && self.events.given.is_none(), again, bar, bar_new });
             }
             self.pump(wait)?;
         }
@@ -350,6 +401,9 @@ impl Dispatch<WlPointer, ()> for Events {
     fn event(state: &mut Self, _: &WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
             wl_pointer::Event::Enter { surface_x, surface_y, .. } | wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+                if let wl_pointer::Event::Enter { surface, .. } = event {
+                    state.pointer_on = Some(surface);
+                }
                 state.pointer_at = state.point(surface_x, surface_y);
                 state.seat.borrow_mut().touch_move(POINTER, state.pointer_at);
             }
@@ -359,8 +413,12 @@ impl Dispatch<WlPointer, ()> for Events {
                 let mut seat = state.seat.borrow_mut();
                 if pressed == wl_pointer::ButtonState::Pressed {
                     seat.touch_down(POINTER, state.pointer_at);
+                    if let Some(on) = &state.pointer_on {
+                        state.bar.down(on, POINTER);
+                    }
                 } else {
                     seat.touch_up(POINTER);
+                    state.bar.up(POINTER);
                 }
                 state.woken = true;
             }
@@ -373,10 +431,19 @@ impl Dispatch<WlTouch, ()> for Events {
     fn event(state: &mut Self, _: &WlTouch, event: wl_touch::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         let mut seat = state.seat.borrow_mut();
         match event {
-            wl_touch::Event::Down { id, x, y, .. } => seat.touch_down(id, state.point(x, y)),
-            wl_touch::Event::Motion { id, x, y, .. } => seat.touch_move(id, state.point(x, y)),
-            wl_touch::Event::Up { id, .. } => seat.touch_up(id),
-            wl_touch::Event::Cancel => seat.touch_cancel(),
+            wl_touch::Event::Down { id, x, y, surface, .. } => {
+                seat.touch_down(id, [(x / state.density) as f32, (y / state.density) as f32]);
+                state.bar.down(&surface, id);
+            }
+            wl_touch::Event::Motion { id, x, y, .. } => seat.touch_move(id, [(x / state.density) as f32, (y / state.density) as f32]),
+            wl_touch::Event::Up { id, .. } => {
+                seat.touch_up(id);
+                state.bar.up(id);
+            }
+            wl_touch::Event::Cancel => {
+                seat.touch_cancel();
+                state.bar.cancel();
+            }
             _ => return,
         }
         state.woken = true;

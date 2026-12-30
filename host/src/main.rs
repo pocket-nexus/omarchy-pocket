@@ -418,6 +418,8 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     });
     // a frame the f9900's compositor was not ready for, still to be shown
     let mut owed = false;
+    // the same for the shell's bar over the phone's own apps
+    let mut bar_owed = false;
     while !STOP.load(Ordering::Relaxed) {
         // its window keeps the time: the display's frames, and slower while nothing moves
         #[cfg(all(target_os = "linux", feature = "wayland"))]
@@ -428,12 +430,12 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
                 if !window.is_open() {
                     break;
                 }
-                Some((turn.present, turn.again))
+                Some((turn.present, turn.again, turn.bar, turn.bar_new))
             }
             None => None,
         };
         #[cfg(not(all(target_os = "linux", feature = "wayland")))]
-        let turn: Option<(bool, bool)> = None;
+        let turn: Option<(bool, bool, bool, bool)> = None;
         if turn.is_none() {
             schedule.wait_next(&mut clock).map_err(error)?;
         }
@@ -465,13 +467,20 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         let mut top = changed_top || forced || again.0;
         let mut bottom = changed_bottom || forced || again.1;
         again = (changed_top || forced, changed_bottom || forced);
-        if let Some((present, seen_again)) = turn {
+        if let Some((present, seen_again, bar_ready, bar_new)) = turn {
             // one window: nothing shows the auxiliary surface, and no flip needs a second
             (again, bottom) = ((false, false), false);
             owed |= changed_top || forced || seen_again;
             // a screenshot is drawn with the screen off too
             top = owed && (present || readback);
             owed &= !top;
+            bar_owed |= changed_top || bar_new;
+            let bar = bar_owed && bar_ready;
+            bar_owed &= !bar;
+            #[cfg(all(target_os = "linux", feature = "wayland"))]
+            gpu::draw(bar, top);
+            // the bar is the window's frame, drawn and not shown there
+            top |= bar;
         }
         let changed = top || bottom;
         let drawn = timing.as_ref().map(|_| std::time::Instant::now());
@@ -522,7 +531,7 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
 #[cfg(all(target_os = "linux", feature = "wayland"))]
 fn attach_window(runtime: &mut Runtime, profile: &Profile) -> Result<(compositor::Compositor, window::SharedWindow), Box<dyn Error>> {
     let seat: f9900::SharedSeat = Default::default();
-    let window = std::rc::Rc::new(std::cell::RefCell::new(window::Window::open(profile.density, 60, seat.clone())?));
+    let window = std::rc::Rc::new(std::cell::RefCell::new(window::Window::open(profile.density, profile.viewport[0], 60, seat.clone())?));
     let (renderer, displays, compositor) = gpu::open(window.clone(), profile.viewport, profile.auxiliary.unwrap())?;
     let renderer = runtime.add_renderer(renderer).map_err(error)?;
     for display in displays {

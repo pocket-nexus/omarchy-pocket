@@ -5,8 +5,10 @@
 //              indicator's panel, a window's focus; beside the card it closes
 //              it, and on an empty workspace it opens Omarchy's menu
 //   a drag     on a card its list scrolls; on an applet it is the applet's
-//              touch; anywhere else a sideways swipe goes to the workspace
-//              beside, as its number on the bar does
+//              touch; down from the bar it opens the panel of the indicator
+//              there, or the menu;
+//              anywhere else a sideways swipe goes to the workspace beside,
+//              as its number on the bar does
 //
 // No pointer is drawn: the finger is one.
 import { touches } from "@pocketjs/framework/input";
@@ -21,7 +23,7 @@ import { CARD_X } from "./geometry.ts";
 import { closeSheet, sheetOpen } from "./keysheet.tsx";
 import { barShown } from "./bar.tsx";
 import { toggleMenu } from "./menu.tsx";
-import { click, hold, movePointer, pointer, putPointer, targetAt } from "./pointer.tsx";
+import { barPull, click, hold, movePointer, pointer, putPointer, targetAt } from "./pointer.tsx";
 import { closeQr, qrOpen } from "./qrsheet.tsx";
 import { screensaverActive, stopScreensaver } from "./screensaver.tsx";
 import { toastTap } from "./toasts.tsx";
@@ -29,6 +31,8 @@ import { toastTap } from "./toasts.tsx";
 /** points a finger travels sideways for a swipe, and how much more than up or down */
 const SWIPE = 56;
 const SWIPE_SLOPE = 1.8;
+/** points down from the bar for a pull */
+const PULL = 28;
 
 /** the finger an applet has, from its landing to its lift */
 let onApplet: number | null = null;
@@ -100,5 +104,6 @@ function tap(x: number, y: number) {
 function swipe(c: Contact) {
   const dx = c.x - c.start.x;
   const dy = c.y - c.start.y;
+  if (barShown() && c.start.y < BAR_H + GAP_OUT && dy >= PULL && dy > Math.abs(dx)) return barPull(c.start.x);
   if (Math.abs(dx) >= SWIPE && Math.abs(dx) >= SWIPE_SLOPE * Math.abs(dy)) perform(dx < 0 ? "ws.next" : "ws.prev");
 }

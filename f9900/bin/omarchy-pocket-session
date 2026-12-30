@@ -7,7 +7,7 @@
 #   omarchy-pocket-session off            the phone as it was: Phosh's own home and lock screen
 #   omarchy-pocket-session status
 #   omarchy-pocket-session notifications  pull the phone's panel down
-#   omarchy-pocket-session show           bring Omarchy's window up if it was stopped
+#   omarchy-pocket-session show           bring Omarchy to the front, and up if it was stopped
 #   omarchy-pocket-session lock | reboot | shutdown     the phone's own
 units=(omarchy-pocketd.service omarchy-pocket.service)
 app=$HOME/.local/share/omarchy-pocket
@@ -56,7 +56,7 @@ case $1 in
   status)
     systemctl --user is-active "${units[@]}"; systemctl --user is-enabled "${units[@]}"
     dressed && echo "home and lock screen: Omarchy" || echo "home and lock screen: Phosh" ;;
-  show) systemctl --user start omarchy-pocket.service ;;
+  show) systemctl --user start omarchy-pocket.service; WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} "$app/f9900-omarchy" --windows front ;;
   notifications) gdbus call --session --dest dev.omarchy.Phosh --object-path /dev/omarchy/Phosh --method org.gtk.Actions.Activate notifications '[]' '{}' >/dev/null ;;
   lock) busctl --user call org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver Lock >/dev/null ;;
   reboot) manager Reboot ;;

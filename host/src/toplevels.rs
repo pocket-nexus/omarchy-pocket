@@ -1,6 +1,7 @@
 //! The phone's open apps, for Omarchy's menu on the f9900: `--windows list`
 //! prints them, `--windows focus ID` brings one to the front, `--windows close
-//! ID` asks it to close, `--windows any` exits 0 when there is one. Phosh's
+//! ID` asks it to close, `--windows any` exits 0 when there is one, `--windows
+//! front` brings Omarchy itself back. Phosh's
 //! overview, where they were switched and closed, is behind Omarchy, and a
 //! phone app has no close button of its own.
 //!
@@ -63,6 +64,11 @@ pub fn run(command: &str, id: &str) -> Result<i32, Box<dyn Error>> {
                 println!("{id}\t{}", if title.trim().is_empty() { &window.app } else { title.trim() });
             }
         }
+        "front" => {
+            let Some(shell) = windows.0.iter().find(|w| w.app == crate::window::APP_ID) else { return Ok(1) };
+            shell.handle.activate(&seat);
+            queue.roundtrip(&mut windows)?;
+        }
         "focus" | "close" => {
             let Some((_, window)) = apps.iter().find(|(i, _)| i == id) else {
                 eprintln!("no open app {id}");
@@ -71,7 +77,7 @@ pub fn run(command: &str, id: &str) -> Result<i32, Box<dyn Error>> {
             if command == "focus" { window.handle.activate(&seat) } else { window.handle.close() }
             queue.roundtrip(&mut windows)?;
         }
-        _ => return Err(format!("--windows list | any | focus ID | close ID, not {command}").into()),
+        _ => return Err(format!("--windows list | any | front | focus ID | close ID, not {command}").into()),
     }
     Ok(0)
 }

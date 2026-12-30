@@ -5,9 +5,12 @@
 //
 //   - whatever opens Phosh's home (a swipe up, the Super key, the last app
 //     closing) folds it again and brings Omarchy's window to the front;
-//   - while Omarchy's window is in front Phosh's top bar and home bar lie
-//     under it, so a touch at the screen's edge no longer draws them over
-//     Omarchy's own bar. Over a phone app they are where they always were;
+//   - Phosh's top bar lies out of sight under the windows, and the phone's
+//     apps start below Omarchy's bar, which its window puts there over them
+//     (host/src/window/bar.rs);
+//   - while Omarchy's window is in front Phosh's home bar lies under it too,
+//     so a touch at the screen's edge no longer draws it over Omarchy. Over a
+//     phone app it is where it always was;
 //   - Phosh wears the Omarchy theme's colours, and changes with it;
 //   - dev.omarchy.Phosh on the session bus: `notifications` pulls Phosh's
 //     panel down over Omarchy, `open` starts an app or brings it to the front.
@@ -27,6 +30,9 @@
 #include <string.h>
 
 #define APP_ID "dev.omarchy.pocket"
+/** The height of Omarchy's bar and of Phosh's, in pixels: the room at the top the phone's apps leave. */
+#define BAR 52
+#define PHOSH_BAR 32
 /** How long Phosh's own home stays out of sight with no Omarchy window: at login, and while the shell restarts. */
 #define GRACE_MS 20000
 
@@ -124,7 +130,9 @@ static Window *omarchy; // its window, while it has one
 static Window *latest;  // the window last in front, a phone app's or Omarchy's; a prompt or the lock over it changes nothing
 static bool waiting = true;  // no Omarchy window, but one is expected
 static bool leaving;    // Phosh's home is folding to show Omarchy
-static bool pulled;     // Phosh's panel is down over Omarchy
+static bool pulled;     // Phosh's panel is down, from Omarchy's menu
+static bool raised;     // for that it is over everything
+static int room = PHOSH_BAR; // what it keeps free at the top, which it does not tell
 static unsigned waiting_timer, arrange_idle, search_timer, reload_timer;
 static Object colours;
 static const char *colours_path;
@@ -142,7 +150,7 @@ static int number(Object object, const char *property) {
 
 // ---- where Phosh's bars are -------------------------------------------------
 
-enum { LAYER_BOTTOM = 1, LAYER_TOP = 2 };
+enum { LAYER_BOTTOM = 1, LAYER_TOP = 2, LAYER_OVERLAY = 3 };
 
 static void commit(Object widget) {
   Object window = gtk_widget_get_window(widget);
@@ -150,11 +158,11 @@ static void commit(Object widget) {
   if (surface) wl_proxy_marshal((struct wl_proxy *)surface, WL_SURFACE_COMMIT);
 }
 
-static void sink(Object surface, bool under) {
+static void put(Object surface, int layer, bool ours) {
   // over the lock Phosh has them in the overlay layer, and there they stay
-  int layer = number(surface, "layer");
-  if (layer != (under ? LAYER_TOP : LAYER_BOTTOM)) return;
-  g_object_set(surface, "layer", under ? LAYER_BOTTOM : LAYER_TOP, NULL);
+  int now = number(surface, "layer");
+  if (now == layer || now < LAYER_BOTTOM || (now == LAYER_OVERLAY && (!ours || locked()))) return;
+  g_object_set(surface, "layer", layer, NULL);
   commit(surface);
 }
 
@@ -162,7 +170,18 @@ static int arrange(void *_) {
   arrange_idle = 0;
   bool front = omarchy && latest == omarchy;
   for (int i = 0; i < SURFACES; i++) {
-    if (surfaces[i]) sink(surfaces[i], front && !(pulled && (i == PANEL || i == PANEL_BACK)));
+    if (!surfaces[i]) continue;
+    bool panel = i == PANEL || i == PANEL_BACK;
+    int layer = panel ? (pulled ? LAYER_OVERLAY : omarchy ? LAYER_BOTTOM : LAYER_TOP) : front ? LAYER_BOTTOM : LAYER_TOP;
+    put(surfaces[i], layer, panel && raised);
+  }
+  raised = pulled;
+  int wanted = omarchy ? BAR : PHOSH_BAR;
+  if (surfaces[PANEL] && room != wanted) {
+    room = wanted;
+    // the compositor counts it when the panel next moves: a pixel up, out of sight, and back
+    g_object_set(surfaces[PANEL], "exclusive", room, "margin-folded", number(surfaces[PANEL], "margin-folded") + (omarchy ? -1 : 1), NULL);
+    commit(surfaces[PANEL]);
   }
   for (int i = HOME; i <= HOME_BACK; i++) {
     if (!surfaces[i]) continue;
@@ -204,7 +223,7 @@ static void home_changed(void) {
   }
 }
 
-// ---- the panel, pulled down over Omarchy ------------------------------------
+// ---- the panel, pulled down from Omarchy ------------------------------------
 
 static int pull_failed(void *_) {
   if (pulled && surfaces[PANEL] && number(surfaces[PANEL], "state") == FOLDED) pulled = false, arrange_soon();
@@ -377,6 +396,7 @@ static int find_surfaces(void *_) {
 /** Phosh makes its bars anew when its screen changes. */
 static void surface_destroyed(Object widget, void *slot) {
   *(Object *)slot = NULL;
+  if (slot == &surfaces[PANEL]) room = PHOSH_BAR;
   if (!search_timer) search_timer = g_timeout_add(200, find_surfaces, NULL);
 }
 
