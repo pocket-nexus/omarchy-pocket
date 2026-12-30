@@ -86,6 +86,31 @@ bun tools/f9900.ts remove <ssh-host>   # takes everything off again
 
 The build needs zig and cargo-zigbuild, ImageMagick and xz. `install` copies only the files that changed.
 
+The native renderer and QuickJS share a read-only mapping of the installed
+`~/.local/share/omarchy-pocket/omarchy-pocket.pkb`. PocketJS still checks the
+bundle before use. When updating by hand, write the new bundle beside the
+old one and rename it into place, as the installer does for bundles and
+fonts. Truncating a file while the shell has it mapped can crash the shell.
+Packages run from other paths keep the normal file reader.
+
+To compare two host builds on the phone without connecting to the running
+daemon or displaying a window, run each with the same installed package
+and script. Sample `/proc/$pid/smaps_rollup` after startup and compare
+`Pss`, `Pss_Anon` and `Pss_File` separately. The CPU renderer in this test
+uses different frame buffers from the Wayland session.
+
+```sh
+out=$(mktemp -d) || exit 1
+./f9900-omarchy --package "$HOME/.local/share/omarchy-pocket/omarchy-pocket.pkb" \
+  --shot "$out" --script '5:shot 10:tap@170,135 36:shot 42:DOWN 68:shot 180:DOWN' &
+pid=$!
+sleep 2
+grep -E '^Pss(_Anon|_File)?:' "/proc/$pid/smaps_rollup"
+wait "$pid" && sha256sum "$out"/*.xrgb
+rm -f "$out"/*.xrgb
+rmdir "$out"
+```
+
 ## Inside Phosh
 
 `50-omarchy.conf` has the user's service manager start Phosh through `f9900/phosh/omarchy-phosh`, which adds three things:

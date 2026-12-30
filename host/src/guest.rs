@@ -35,6 +35,8 @@ use std::{
     rc::Rc,
 };
 
+pub mod bundle;
+
 /// Where the daemon's absolute paths are on this system's filesystem. On the
 /// RG DS Plus the daemon and the host share one root; on the Android handhelds the
 /// daemon runs in the app's Linux root under proot, so a path the shell hands
@@ -104,6 +106,7 @@ pub type ProfileRequest = Rc<Cell<Option<PowerProfile>>>;
 
 pub struct BridgedGuest {
     inner: RquickjsGuest,
+    pub bundle: Option<bundle::Bundle>,
     bridge: Rc<RefCell<Bridge>>,
     ops: Option<OpContext>,
     traffic: Traffic,
@@ -159,7 +162,7 @@ fn load_texture(ops: &OpContext, path: &str, w: usize, h: usize) -> i64 {
 
 impl BridgedGuest {
     pub fn new(bridge: Rc<RefCell<Bridge>>, traffic: Traffic, profile: ProfileRequest, children: children::Shared, net: net::Shared) -> Self {
-        Self { inner: RquickjsGuest::default(), bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None, phone: None }
+        Self { inner: RquickjsGuest::default(), bundle: None, bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None, phone: None }
     }
 
     /// The device's provider of PocketJS's system.wifi (system.rs).
@@ -332,7 +335,10 @@ impl Guest for BridgedGuest {
     fn initialize(&mut self, ops: OpContext, environment: &GuestEnvironment<'_>) -> Result<(), RuntimeError> {
         self.ops = Some(ops.clone());
         self.density = environment.raster_density;
-        let initialized = self.inner.initialize(ops, environment);
+        let initialized = match &self.bundle {
+            Some(bundle) => bundle.initialize(&mut self.inner, ops, environment),
+            None => self.inner.initialize(ops, environment),
+        };
         self.report("initialize", initialized)?;
         self.install()
     }

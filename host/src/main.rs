@@ -15,7 +15,7 @@
 //! renderer and two in-memory panels written to DIR/<tick>-top.xrgb and
 //! DIR/<tick>-bottom.xrgb at each `shot` event (shot.rs). The device itself
 //! never renders on the CPU.
-use pocket_drivers::{Clock, InputClasses};
+use pocket_drivers::{Clock, InputClasses, PackageSource};
 use pocket_linux_hooks::{FileSource, MonotonicClock};
 use pocket_package::source::LoadedPackage;
 use pocket_runtime::{timing::TickSchedule, Profile, Runtime, RuntimeConfig};
@@ -322,8 +322,20 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     let profile = profile.clone();
     let top = profile.viewport;
     let bottom = profile.auxiliary.unwrap();
-    let source = FileSource::open(path)?;
-    if pocket_drivers::PackageSource::length(&source).map_err(error)? > PACKAGE_LIMIT {
+    // Only the installed shell has the installer's atomic replacement
+    // guarantee. Development bundles can be rewritten in place.
+    let bundle = if f9900() && std::env::var_os("HOME").is_some_and(|home| {
+        *path == PathBuf::from(home).join(".local/share/omarchy-pocket/omarchy-pocket.pkb")
+    }) {
+        guest::bundle::Bundle::open(path, PACKAGE_LIMIT).ok()
+    } else {
+        None
+    };
+    let source: Box<dyn PackageSource> = match &bundle {
+        Some(mapped) => Box::new(mapped.clone()),
+        None => Box::new(FileSource::open(path)?),
+    };
+    if source.length().map_err(error)? > PACKAGE_LIMIT {
         return Err(error("package exceeds 64 MiB").into());
     }
     let pixels = top[0] as usize * top[1] as usize + bottom[0] as usize * bottom[1] as usize;
@@ -376,7 +388,7 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         }
     };
     runtime
-        .set_package_source(Box::new(source))
+        .set_package_source(source)
         .map_err(error)?;
     let traffic: guest::Traffic = Default::default();
     let profile_request: guest::ProfileRequest = Default::default();
@@ -387,6 +399,7 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     let net = net::Hub::new(bridge.clone());
     let children = children::Children::new(net.clone(), font::beside(path, "apps.font"));
     let mut guest = guest::BridgedGuest::new(bridge.clone(), traffic.clone(), profile_request.clone(), children.clone(), net);
+    guest.bundle = bundle;
     // PocketJS's system.wifi: NetworkManager through omarchy-pocketd (a --shot run has no daemon)
     if connected {
         guest.set_wifi(std::rc::Rc::new(std::cell::RefCell::new(system::DaemonWifi::new(bridge))));
