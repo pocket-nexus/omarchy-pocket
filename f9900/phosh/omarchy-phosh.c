@@ -10,7 +10,7 @@
 //     Omarchy's own bar. Over a phone app they are where they always were;
 //   - Phosh wears the Omarchy theme's colours, and changes with it;
 //   - dev.omarchy.Phosh on the session bus: `notifications` pulls Phosh's
-//     panel down over Omarchy.
+//     panel down over Omarchy, `open` starts an app or brings it to the front.
 //
 // When Omarchy is not running Phosh's own home screen works as before. The
 // library only uses GObject properties and signals by name and never waits:
@@ -41,6 +41,12 @@ extern unsigned g_idle_add(int (*f)(void *), void *data);
 extern int g_source_remove(unsigned id);
 extern void g_object_get(Object, const char *, ...);
 extern void g_object_set(Object, const char *, ...);
+extern Object g_object_new(size_t type, const char *, ...);
+extern Object g_object_ref_sink(Object);
+extern void g_object_unref(Object);
+extern size_t g_type_from_name(const char *);
+extern const char *g_variant_get_string(void *, size_t *length);
+extern Object g_desktop_app_info_new_from_filename(const char *);
 extern unsigned long g_signal_connect_data(Object, const char *, void (*f)(void), void *data, void *destroy, int flags);
 extern void g_signal_emit_by_name(Object, const char *, ...);
 extern const char *g_type_name_from_instance(Object);
@@ -53,6 +59,7 @@ extern Object g_simple_action_group_new(void);
 extern void g_action_map_add_action_entries(Object, const ActionEntry *, int n, void *data);
 
 extern List *gtk_window_list_toplevels(void);
+extern void gtk_widget_destroy(Object);
 extern Object gtk_widget_get_style_context(Object);
 extern void gtk_style_context_add_class(Object, const char *);
 extern void gtk_style_context_remove_class(Object, const char *);
@@ -216,10 +223,34 @@ static void panel_changed(void) {
   if (pulled && number(surfaces[PANEL], "state") == FOLDED) pulled = false, arrange_soon();
 }
 
+// ---- apps -------------------------------------------------------------------
+
+/**
+ * Opens an app by its desktop file, as a tap on its icon in Phosh's app grid
+ * does: an open window comes to the front, else the app starts under Phosh's
+ * loading screen. An app started from outside has no leave of the compositor
+ * to bring its window to the front, so one already open stayed behind Omarchy.
+ */
+static void open_app(Object action, void *parameter, void *_) {
+  const char *file = g_variant_get_string(parameter, NULL);
+  size_t button_type = g_type_from_name("PhoshAppGridButton");
+  Object app = g_desktop_app_info_new_from_filename(file);
+  if (!app || !button_type) {
+    fprintf(stderr, "omarchy-phosh: cannot open %s: %s\n", file, app ? "Phosh has no app grid" : "no such app");
+    if (app) g_object_unref(app);
+    return;
+  }
+  Object button = g_object_ref_sink(g_object_new(button_type, "app-info", app, NULL));
+  g_signal_emit_by_name(button, "activate");
+  gtk_widget_destroy(button);
+  g_object_unref(button);
+  g_object_unref(app);
+}
+
 static void bus_ready(Object connection, const char *name, void *_) {
-  static const ActionEntry entries[] = { { "notifications", pull_panel, NULL, NULL, NULL, { 0 } } };
+  static const ActionEntry entries[] = { { "notifications", pull_panel, NULL, NULL, NULL, { 0 } }, { "open", open_app, "s", NULL, NULL, { 0 } } };
   Object group = g_simple_action_group_new();
-  g_action_map_add_action_entries(group, entries, 1, NULL);
+  g_action_map_add_action_entries(group, entries, sizeof entries / sizeof *entries, NULL);
   g_dbus_connection_export_action_group(connection, "/dev/omarchy/Phosh", group, NULL);
 }
 

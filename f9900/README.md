@@ -44,7 +44,7 @@ The build needs zig and cargo-zigbuild, ImageMagick and xz. `install` copies onl
 
 `50-omarchy.conf` has the user's service manager start Phosh through `f9900/phosh/omarchy-phosh`, which adds three things:
 
-- **The library** `omarchy-phosh.c`. Whatever opens Phosh's home (a swipe up, the last app closing) folds it again and brings Omarchy to the front. While Omarchy is in front, Phosh's two bars lie under it; otherwise a touch at the screen's edge draws them over Omarchy's own bar.
+- **The library** `omarchy-phosh.c`. Whatever opens Phosh's home (a swipe up, the last app closing) folds it again and brings Omarchy to the front. While Omarchy is in front, Phosh's two bars lie under it; otherwise a touch at the screen's edge draws them over Omarchy's own bar. It also opens apps for the menu, through Phosh's own launcher: an app started from outside may not bring its window to the front, so one already open would stay behind Omarchy.
 - **The lock screen** `lockscreen.ui`, laid out as Omarchy's. It has every id and handler of Phosh 0.49's own, so the password check is Phosh's.
 - **The colours** of the current theme (`daemon/phosh-style.ts`), which change with it.
 
