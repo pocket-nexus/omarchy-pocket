@@ -342,7 +342,8 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     let mut runtime = Runtime::new(RuntimeConfig {
         profile_hash: profile::PROFILE_HASH,
         host_abi: profile::HOST_ABI,
-        heap_limit: 48 * 1024 * 1024,
+        // a density-3 shell, which only --shot runs here, gets what android.rs gives it
+        heap_limit: if profile.density > 2 { 64 } else { 48 } * 1024 * 1024,
         frame_buffer_budget: pixels * 8,
         profile: profile.clone(),
     })
