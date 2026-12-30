@@ -18,6 +18,8 @@
 //   ~/.config/systemd/user/omarchy-pocket*  the two units
 //   ~/.config/systemd/user/mobi.phosh.Shell.service.d/50-omarchy.conf   Phosh with Omarchy in it (f9900/phosh)
 //   ~/.local/share/applications/dev.omarchy.pocket.desktop and its icon
+//   links that put Phone and Messages in the place of Calls and Chats (f9900/telephony;
+//                                           omarchy-pocket-session sets and removes them)
 //   ~/.local/share/fonts/omarchy            JetBrainsMono Nerd Font, for the lock screen
 //   ~/.local/bin/omarchy-pocket-session     on, off, status (f9900/bin)
 import { $ } from "bun";
@@ -72,6 +74,13 @@ function tlsAlignment(path: string): number {
 }
 
 async function shell() {
+  // the shell imports solid-js from the project root, where the compiler resolves it
+  const solid = join(ROOT, "node_modules", "solid-js");
+  if (!existsSync(join(ROOT, "vendor", "pocketjs", "node_modules", "solid-js"))) throw new Error("no solid-js in vendor/pocketjs; run bun install there");
+  if (!existsSync(solid)) {
+    mkdirSync(join(ROOT, "node_modules"), { recursive: true });
+    symlinkSync(join("..", "vendor", "pocketjs", "node_modules", "solid-js"), solid);
+  }
   await $`bun ${POCKET} compile --config pocket.host.config.ts --target f9900 --project-root . --plan-dir ${join(OUT, "shell-plan")} --output ${join(OUT, "omarchy-pocket.pkb")}`.cwd(ROOT);
   if (!existsSync(join(OUT, "shell.font"))) await putFonts(2, OUT);
 }
@@ -186,6 +195,7 @@ function stage(home: string): string {
   for (const name of COMMANDS) symlinkSync("run", join(app, "bin", name));
   put(join(OUT, "phosh", "omarchy-phosh.so"), join(app, "phosh", "omarchy-phosh.so"), 0o755);
   put(join(ROOT, "f9900", "phosh", "omarchy-phosh"), join(app, "phosh", "omarchy-phosh"), 0o755);
+  for (const file of readdirSync(join(ROOT, "f9900", "telephony"))) put(join(ROOT, "f9900", "telephony", file), join(app, "telephony", file));
   for (const file of ["lockscreen.ui", "50-omarchy.conf"]) put(join(ROOT, "f9900", "phosh", file), join(app, "phosh", file));
   const packages = join(ROOT, ".cache", "omarchy");
   const nerd = readdirSync(packages).find((d) => /^ttf-jetbrains-mono-nerd-basic-.*-any$/.test(d));
@@ -290,6 +300,6 @@ else if (command === "bun") await bun(need());
 else if (command === "install") await install(need(), !args.includes("--files-only"), args.includes("--copy-only"));
 else if (command === "remove") await remove(need());
 else {
-  console.error(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 21).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.error(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 24).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(2);
 }

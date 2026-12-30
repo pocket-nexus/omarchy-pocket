@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Chats (daemon)
+Comment=Omarchy's Messages takes its place
+Exec=true
+Hidden=true

@@ -2,7 +2,7 @@
 
 The f9900 is a phone with a 720 x 540 touch panel, a letter keyboard and Droidian. Omarchy Pocket is its desktop: the lock screen after start, and the home screen behind it.
 
-The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keeps what a phone needs: the lock's password check, calls, notifications, SIM and system prompts, sleep. Omarchy's shell is a full-screen window, and `f9900/phosh` puts it in the place of Phosh's home screen. Nothing is installed as root, and no system file changes.
+The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keeps what a phone needs: the lock's password check, notifications, SIM and system prompts, sleep. Calls and text messages are Omarchy's own (see Phone and Messages). Omarchy's shell is a full-screen window, and `f9900/phosh` puts it in the place of Phosh's home screen. Nothing is installed as root, and no system file changes.
 
 ## Use
 
@@ -10,7 +10,7 @@ The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keep
 |---|---|
 | Middle key | chooses the selected row; Tab in a terminal; the menu on an empty workspace |
 | Middle key, held | the open apps, or every app when none is open |
-| Phone key, tapped | the menu |
+| Phone key, tapped | the menu; answers a call; in Phone, calls the number or the chosen row |
 | Phone key, held with a letter | commands for windows and workspaces; Phone + K lists them |
 | Tap on an empty workspace, or on the mark at the top left | the menu |
 | Pull down from the bar | the panel of the indicator there, or the menu |
@@ -18,9 +18,10 @@ The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keep
 | Drag up or down on a terminal | scrolls back to earlier output (about 1,000 lines); typing goes to the end again |
 | Swipe sideways | the next workspace |
 | Back | up one level, or closes the panel; the start of the line in a terminal |
-| Red key | closes the menu or panel; the end of the line in a terminal |
-| Side keys | up and down |
+| Red key | hangs up or declines, whatever is on the screen; closes the menu or panel; the end of the line in a terminal |
+| Side keys | up and down; silence a call that rings |
 | sym or $, held | Shift or Ctrl |
+| sym, tapped in Phone or Messages | Chinese input on or off |
 
 The phone's own apps open under Omarchy's bar and **stay on the workspace they opened on**. Tap another number to leave an app, and its number to come back to it: a workspace shows again what was in front on it, an app or a terminal. The number of the workspace shown goes to the next app there. The other numbers work with a menu or panel open too. Any other tap on the bar brings Omarchy to the front, with the panel or menu it opens; so does a swipe up from the bottom edge. Closing that panel or menu brings the app back. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
 
@@ -48,6 +49,30 @@ omarchy-pocket-session status
 
 Both lock the screen, because Phosh starts anew; open apps stay open.
 
+## Phone and Messages
+
+Both are windows of Omarchy's own shell, in the colours of the current theme. They take the place of GNOME Calls and Chats: `omarchy-pocket-session on` ends those two and keeps them from starting, `off` brings them back. Open them from the menu, a notification, or a `tel:` or `sms:` link.
+
+**Nothing is converted**, as Omarchy works on the same data: Chats' database for the messages, Calls' for the call list, and the phone's address book. What was there shows, and what is new shows in Calls and Chats after `off`.
+
+| Input | Phone | Messages |
+|---|---|---|
+| Letter keys | digits as printed on them, and names at the same time | search or write |
+| Middle key | calls the number typed; opens the chosen row | opens the chosen conversation; sends |
+| Phone key | calls; during a call, puts the call screen away and brings it back | the menu |
+| Menu key, or a long press | what can be done with the row or number | what can be done with the conversation or message |
+| Back | a page back | a page back |
+
+- **Calls**: answer, decline, mute, speaker, tones, hold, a second call and the change between two. Put away, a call goes on, and the time in the bar brings it back. Phosh's lock screen shows a call as before, with its own buttons.
+- **Messages**: a message that failed says why and can be sent again. A code, link or number in a message is in its menu.
+- **Numbers blocked in Chats** stay blocked: their messages get no notification and their calls are declined.
+- **Codes** such as `*100#` go to the network, and its answer shows.
+- **Without the service** a tap that could not be carried out within 10 seconds is refused, so that no call or message goes out later by surprise.
+
+The modem's own service has no way to send or fetch pictures (MMS), to confirm that a message arrived, or to list voicemail, so there are no buttons for them. Accounts for internet calls (SIP) and Matrix or XMPP chats need Calls and Chats.
+
+`bun tools/phone-sim.ts` runs a simulated phone (modem, SIM, contacts, notifications) on a D-Bus of its own to try both without a call or message going out; `daemon/telephony.test.ts` uses the same.
+
 ## Build and install
 
 ```sh
@@ -74,7 +99,7 @@ A Phosh that cannot start is a phone without a lock. So the starter goes back to
 ## What differs from the other devices
 
 - **Display and input**: `host/src/window.rs`, `gpu_wayland.rs` and `f9900.rs` (feature `wayland`) replace KMS and evdev. The shell ticks at 60 Hz while something moves, 10 Hz after eight idle seconds, and 2 Hz while the screen is off. Behind an app it ticks at 10 Hz, for the bar.
-- **Daemon**: `daemon/f9900.ts` reads sound through `pactl`, brightness from gnome-settings-daemon and the signal from ModemManager (read only).
+- **Daemon**: `daemon/f9900.ts` reads sound through `pactl`, brightness from gnome-settings-daemon and the signal from ModemManager. `daemon/telephony` does calls and messages through ModemManager, and answers on D-Bus under the names of Calls and Chats, which Phosh and links ask for (`f9900/telephony` has the files that lead there).
 - **Menu**: `shell/src/phone-menu.ts` keeps the rows that work here. Omarchy's Install, Remove and Update need pacman, and its Hyprland settings need Hyprland.
 - **Bar over apps**: `host/src/window/bar.rs`. An app covers Omarchy's window, so the host shows the top of its picture once more, in a layer above the apps. That bar is always there, under Omarchy's window while it is in front, and gets its picture before an app comes forward; so does Omarchy's window before it does. A switch shows no frame in between.
 - **Apps on workspaces**: `host/src/window/apps.rs` follows the phone's windows, and `shell/src/phone-apps.ts` gives each app its workspace. The apps and terminals still open after a restart of Omarchy come back to theirs (`places.json` in the runtime directory).
@@ -82,4 +107,4 @@ A Phosh that cannot start is a phone without a lock. So the starter goes back to
 - **Screenshot**: a picture of the whole screen, an app included, through `f9900-screencopy` of this phone; without that tool, of Omarchy alone.
 - **Commands**: `f9900/bin` and `daemon/f9900-cli.ts` stand in for Omarchy's scripts.
 - **Applets**: Weather, Hacker News, Maps and GitHub. X, Spotify and the Store need service code that is not public; YouTube and Podcasts need ffmpeg.
-- **Not here**: the pinyin input method (the phone has no Rime data) and voice input.
+- **Not here**: the pinyin input method in terminals (the phone has no Rime data; Phone and Messages use the phone's own fcitx5) and voice input.

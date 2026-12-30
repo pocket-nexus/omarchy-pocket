@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Messages
+Comment=Text messages, in Omarchy
+Icon=chat-message-new-symbolic
+Exec=gapplication launch sm.puri.Chatty %u
+DBusActivatable=true
+Terminal=false
+Categories=Network;InstantMessaging;
+MimeType=x-scheme-handler/sms;
+X-Purism-FormFactor=Workstation;Mobile;
