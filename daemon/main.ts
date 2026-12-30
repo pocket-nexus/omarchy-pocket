@@ -581,6 +581,7 @@ const telephony = phone.F9900
       shell: () => peers.size > 0,
       lit: () => !phone.dark(),
       show: () => void Bun.spawn(["omarchy-pocket-session", "show"], { stdio: ["ignore", "ignore", "ignore"] }).exited.catch(() => {}),
+      audible: phone.audible,
       log,
     })
   : null;

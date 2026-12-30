@@ -68,6 +68,7 @@ export class Modem {
 
   constructor(private readonly bus: Bus, private readonly events: ModemEvents, private readonly log: (...parts: unknown[]) => void) {}
 
+  /** Done once the calls that are there are told. */
   async start() {
     const under = ROOT;
     await this.bus.on({ sender: NAME, under, interface: "org.freedesktop.DBus.Properties", member: "PropertiesChanged" }, ({ path, body }) => {
@@ -99,8 +100,8 @@ export class Modem {
     });
     await this.bus.watchName(NAME, (owner) => {
       this.owner = owner;
-      if (owner) void this.find();
-      else this.lost();
+      if (owner) return this.find();
+      this.lost();
     });
   }
 

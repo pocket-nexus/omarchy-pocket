@@ -1,7 +1,7 @@
 // Phone and Messages' daemon side: numbers, the messages a text goes out in,
 // the two databases and the address book's cards by themselves; then all of
 // it against the simulated phone (tools/phone-sim.ts), where dbus-daemon is.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -240,7 +240,7 @@ describe.skipIf(!dbusDaemon())("on the simulated phone", () => {
         events.push(event);
         if (event.event === "phone") phone = event.phone;
       },
-      shell: () => shell.there, lit: () => shell.lit, show: () => shell.shown++, log: () => {},
+      shell: () => shell.there, lit: () => shell.lit, show: () => shell.shown++, audible: async () => sim.pulse.output, log: () => {},
     });
     await tel.start();
     phone = tel.state();
@@ -507,5 +507,88 @@ describe.skipIf(!dbusDaemon())("on the simulated phone", () => {
     await expect(sim.session.call("org.gnome.Calls", "/org/gnome/Calls", "org.gnome.Calls.EmergencyCalls", "CallEmergencyContact", "s", [MINA])).rejects.toThrow("Not an emergency");
     const [numbers] = await sim.session.call("org.gnome.Calls", "/org/gnome/Calls", "org.gnome.Calls.EmergencyCalls", "GetEmergencyContacts");
     expect((numbers as string[][]).map(([n]) => n)).toContain("110");
+  });
+});
+
+// The order of 30 December 2026 on the f9900: the desktop crashed, the session bus was started anew with it, and
+// PulseAudio was not. It had its output until the next call switched the card, and could make no other from then on.
+describe.skipIf(!dbusDaemon())("sound after the desktop came back", () => {
+  const RESTART = "restart pulseaudio.service";
+  const stops: (() => void)[] = [];
+  afterEach(() => stops.splice(0).forEach((stop) => stop()));
+
+  /** A phone to which `before` happened, and the daemon that starts on it then. */
+  const start = async (before: (sim: PhoneSim) => unknown) => {
+    const dir = mkdtempSync(join(tmpdir(), "telephony-"));
+    const sim = new PhoneSim({ rings: 10, answers: 10 });
+    await sim.start(dir);
+    await before(sim);
+    const got = { calls: [] as PhoneState["calls"] };
+    const tel = new Telephony({
+      home: dir, session: sim.addresses.session, system: sim.addresses.system,
+      broadcast: (event) => void (event.event === "phone" && (got.calls = event.phone.calls)),
+      shell: () => true, lit: () => true, show: () => {}, log: () => {},
+      audible: async () => sim.pulse.output, soundWait: 200,
+    });
+    stops.push(() => (tel.close(), sim.stop(), rmSync(dir, { recursive: true, force: true })));
+    await tel.start();
+    const over = () => until(() => got.calls.length === 0);
+    return {
+      sim, got, over,
+      restarts: () => sim.log.filter((line) => line === RESTART).length,
+      /** A call out that is answered and ends. */
+      call: async () => {
+        await tel.handle({ id: 1, method: "callDial", number: MINA, asked: Date.now() } as Request);
+        await until(() => got.calls[0]?.state === "active");
+        sim.hang();
+        await until(() => sim.audio.mode === 0);
+        await over();
+      },
+    };
+  };
+
+  test("PulseAudio is started anew before a call needs it, and once", async () => {
+    const { sim, call, restarts } = await start((s) => s.desktopAnew());
+    // the output it still has is no sign that all is well
+    expect(sim.pulse.ready).toBeLessThan(sim.pulse.bus);
+    await until(() => sim.pulse.connected, 500).catch(() => {});
+    await call();
+    expect(sim.pulse.output).toBe(true);
+    expect(restarts()).toBe(1);
+    expect(sim.notices.size).toBe(0);
+  });
+
+  test("not while there is a call: after it", async () => {
+    const { sim, got, over, restarts } = await start(async (s) => (await s.desktopAnew(), s.ring(MINA)));
+    await until(() => got.calls[0]?.state === "incoming");
+    await Bun.sleep(200);
+    expect(restarts()).toBe(0);
+    await sim.system.call("org.freedesktop.ModemManager1", [...sim.calls.keys()][0]!, "org.freedesktop.ModemManager1.Call", "Accept");
+    await until(() => sim.audio.mode === 1);
+    await Bun.sleep(200);
+    expect(restarts()).toBe(0);
+    // it switched the card, and the sound was gone
+    expect(sim.pulse.output).toBe(false);
+    sim.hang();
+    await over();
+    await until(() => sim.pulse.output);
+    expect(restarts()).toBe(1);
+  });
+
+  test("when that does not help it is said, and not tried again", async () => {
+    const { sim, call, restarts } = await start((s) => (Object.assign(s.pulse, { works: false }), s.desktopAnew()));
+    const notice = await until(() => [...sim.notices.values()][0]);
+    expect(notice).toMatchObject({ title: "No sound", entry: "org.gnome.Calls" });
+    await call();
+    await Bun.sleep(300);
+    expect(restarts()).toBe(1);
+    expect(sim.notices.size).toBe(1);
+  });
+
+  test("a missing output alone is no reason, nor a PulseAudio that is newer than the bus", async () => {
+    const one = await start((s) => void (s.pulse.output = false));
+    const other = await start(async (s) => (await s.desktopAnew(), (s.pulse.ready = s.pulse.bus + 1)));
+    await Bun.sleep(300);
+    expect([one.restarts(), other.restarts()]).toEqual([0, 0]);
   });
 });

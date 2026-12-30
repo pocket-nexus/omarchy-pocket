@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "./companion-f9900.ts";
 import { FUZZEL_MARK, fuzzelStyle, hexes, phoshStyle } from "./phosh-style.ts";
-import { dark, isLight, parseDevices, phoneApps, themes, userDir, ppm } from "./f9900.ts";
+import { dark, hasOutput, isLight, parseDevices, phoneApps, themes, userDir, ppm } from "./f9900.ts";
 
 // `pactl list sinks` and `sources` as the phone's PulseAudio 14 prints them
 const SINK = "alsa_output.platform-sound_0.HiFi__hw_sprdphone_0__sink";
@@ -44,6 +44,12 @@ test("the phone's sound devices come out of pactl's text", () => {
   expect(sinks.map((d) => [d.name, d.volume, d.muted, d.current])).toEqual([[SINK, 64, false, true], ["bluez_sink.AA_BB", 50, true, false]]);
   expect(sinks[0]!.label).toBe("3.5mm Headphones + Internal Earpiece + Internal Speaker");
   expect(parseDevices("", SINK)).toEqual([]);
+});
+
+test("the output PulseAudio makes up when there is none is none", () => {
+  expect(hasOutput(`0\t${SINK}\tmodule-alsa-card.c\ts16le 2ch 48000Hz\tSUSPENDED\n`)).toBe(true);
+  expect(hasOutput("7\tauto_null\tmodule-null-sink.c\ts16le 2ch 48000Hz\tIDLE\n")).toBe(false);
+  expect(hasOutput("")).toBe(false);
 });
 
 test("a sink's monitor is no microphone", () => {

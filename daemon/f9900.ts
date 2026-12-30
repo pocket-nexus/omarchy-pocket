@@ -71,6 +71,10 @@ export async function audioState(): Promise<SystemState["audio"]> {
   return sink ? { volume: sink.volume, muted: sink.muted } : null;
 }
 
+/** Whether a list of sinks (`pactl list short sinks`) has one of the phone's: without any, PulseAudio makes one up. */
+export const hasOutput = (sinks: string) => sinks.split("\n").some((line) => /^\d+\t(?!auto_null\t)/.test(line));
+export const audible = async () => hasOutput(await output(["pactl", "list", "short", "sinks"]));
+
 /** PulseAudio's 100% is the phone's loudest: nothing above it. */
 export async function audioSet(kind: "sink" | "source", name: string, change: { volume?: number; muted?: boolean; current?: boolean }) {
   if (change.volume !== undefined) await must(["pactl", `set-${kind}-volume`, name, `${Math.max(0, Math.min(100, Math.round(change.volume)))}%`]);

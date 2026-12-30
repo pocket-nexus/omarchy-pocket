@@ -10,6 +10,7 @@
 //   bun tools/phone-sim.ts text NUMBER TEXT a text comes in
 //   bun tools/phone-sim.ts fail N           the next N texts are refused by the network
 //   bun tools/phone-sim.ts sim | radio | network | service | book on|off
+//   bun tools/phone-sim.ts desktop          the desktop crashes and comes back; PulseAudio loses the session bus
 //   bun tools/phone-sim.ts log              what was asked of the phone so far
 //
 // It needs dbus-daemon: $DBUS_DAEMON, or the one on PATH.
@@ -26,6 +27,8 @@ const ROOT = "/org/freedesktop/ModemManager1";
 const MODEM_PATH = `${ROOT}/Modem/0`;
 const SIM_PATH = `${ROOT}/SIM/0`;
 const EDS = "org.gnome.evolution.dataserver";
+const PULSE = "org.pulseaudio.Server";
+const SYSTEMD = "org.freedesktop.systemd1";
 const NO_OBJECT = "/";
 
 export const dbusDaemon = (): string | null => process.env.DBUS_DAEMON || Bun.which("dbus-daemon");
@@ -84,6 +87,8 @@ export class PhoneSim {
   ringing: string | null = null;
   failing = 0;
   audio = { mode: 0, speaker: 0, mic: 1 };
+  /** PulseAudio: when it was ready and the session bus began, whether it is on that bus, has an output, and will find one when it starts */
+  pulse = { ready: 2, bus: 1, connected: true, output: true, works: true };
   private state = { sim: true, radio: true, network: true, signal: 72 };
   private next = 1;
   private buffer = "";
@@ -105,7 +110,7 @@ export class PhoneSim {
     this.serveModem();
     this.serveSession();
     await this.system.own(MM);
-    for (const name of ["org.sigxcpu.Feedback", "org.mobian_project.CallAudio", "org.freedesktop.Notifications", "org.gnome.SessionManager", `${EDS}.Sources5`, `${EDS}.AddressBook10`, "org.fcitx.Fcitx5"]) await this.session.own(name);
+    for (const name of ["org.sigxcpu.Feedback", "org.mobian_project.CallAudio", "org.freedesktop.Notifications", "org.gnome.SessionManager", `${EDS}.Sources5`, `${EDS}.AddressBook10`, "org.fcitx.Fcitx5", PULSE, SYSTEMD]) await this.session.own(name);
   }
 
   stop() {
@@ -270,6 +275,13 @@ export class PhoneSim {
     return on ? this.session.own(`${EDS}.Sources5`) : this.session.raw.releaseName(`${EDS}.Sources5`);
   }
 
+  /** The desktop crashes and comes back, and the session bus with it. PulseAudio plays on, without a bus. */
+  desktopAnew() {
+    this.pulse.bus = this.pulse.ready + 1;
+    this.pulse.connected = false;
+    return this.session.raw.releaseName(PULSE);
+  }
+
   /** The user taps a notification, or one of its buttons. */
   tap(id: number, action = "default") {
     this.notices.delete(id);
@@ -293,6 +305,8 @@ export class PhoneSim {
     const audio = (key: "mode" | "speaker" | "mic", prop: string, word: string) => ({
       out: "b",
       run: (value: unknown) => {
+        // another profile of the card: PulseAudio drops the output it had, and makes one only when it is on the bus
+        if (key === "mode" && this.audio.mode !== Number(value)) this.pulse.output = this.pulse.connected;
         this.audio[key] = key === "mic" ? (value ? 0 : 1) : Number(value);
         this.log.push(`${word} ${Number(value)}`);
         s.changed(...AUDIO, [prop]);
@@ -329,8 +343,36 @@ export class PhoneSim {
         },
       },
     });
+    this.serveSystemd();
     this.serveContacts();
     this.serveInput();
+  }
+
+  private serveSystemd() {
+    const s = this.session;
+    const path = "/org/freedesktop/systemd1";
+    const unit = (times: () => [began: number, ready: number]): Record<string, Served> => ({
+      [`${SYSTEMD}.Unit`]: { props: () => ({ ActiveState: text("active"), InactiveExitTimestampMonotonic: v("t", BigInt(times()[0])), ActiveEnterTimestampMonotonic: v("t", BigInt(times()[1])) }) },
+    });
+    s.serve(`${path}/unit/dbus_2eservice`, unit(() => [this.pulse.bus, this.pulse.bus]));
+    s.serve(`${path}/unit/pulseaudio_2eservice`, unit(() => [this.pulse.ready, this.pulse.ready]));
+    s.serve(path, {
+      [`${SYSTEMD}.Manager`]: {
+        methods: {
+          RestartUnit: {
+            out: "o",
+            run: (name) => {
+              this.log.push(`restart ${name}`);
+              setTimeout(async () => {
+                Object.assign(this.pulse, { ready: this.pulse.bus + 1, connected: true, output: this.pulse.works });
+                await s.own(PULSE);
+              }, 20);
+              return [`${path}/job/1`];
+            },
+          },
+        },
+      },
+    });
   }
 
   private serveContacts() {
@@ -435,6 +477,7 @@ export class PhoneSim {
       case "sim": case "radio": case "network": this.set(name, on); break;
       case "service": await this.service(on); break;
       case "book": await this.book(on); break;
+      case "desktop": await this.desktopAnew(); break;
       case "tap": this.tap([...this.notices.keys()].pop() ?? 0, rest[0]); break;
       case "notices": return JSON.stringify([...this.notices.values()], null, 1);
       case "log": return this.log.join("\n");

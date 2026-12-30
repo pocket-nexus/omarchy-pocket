@@ -110,12 +110,12 @@ export class Bus {
     await this.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", [text]);
   }
 
-  /** Who has a name now ("" for nobody) and whenever that changes. */
-  async watchName(name: string, changed: (owner: string) => void): Promise<void> {
+  /** Who has a name now ("" for nobody) and whenever that changes; done once `changed` is with the first. */
+  async watchName(name: string, changed: (owner: string) => unknown): Promise<void> {
     const rule = { sender: "org.freedesktop.DBus", interface: "org.freedesktop.DBus", member: "NameOwnerChanged" };
     this.rules.push({ rule, owner: "", handler: ({ body }) => body[0] === name && changed(String(body[2])) });
     await this.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", [`type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${name}'`]);
-    changed(await this.owner(name));
+    await changed(await this.owner(name));
   }
 
   async owner(name: string): Promise<string> {

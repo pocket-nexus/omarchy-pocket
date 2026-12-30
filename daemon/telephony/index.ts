@@ -45,6 +45,9 @@ export interface TelephonyOptions {
   lit(): boolean;
   /** brings Omarchy to the front, and up when it is down */
   show(): void;
+  /** whether PulseAudio has an output of the phone's, and how long it may take to have one again (sound.ts) */
+  audible(): Promise<boolean>;
+  soundWait?: number;
   log(...parts: unknown[]): void;
 }
 
@@ -122,7 +125,7 @@ export class Telephony {
     const system = connect("system", o.system, (error) => o.log("system bus:", error.message));
     this.modem = new Modem(system, { line: () => this.lineChanged(), call: (call) => this.callChanged(call), callGone: (path) => this.callEnded(path), sms: (sms) => this.received(sms) }, o.log);
     this.contacts = new Contacts(session, () => this.contactsChanged(), o.log);
-    this.sound = new Sound(session, () => this.publish(), o.log);
+    this.sound = new Sound(session, () => this.publish(), { audible: o.audible, log: o.log, wait: o.soundWait });
     this.fcitx = new Fcitx(session, (what) => o.broadcast({ event: "input", ...what }));
     this.desktop = new Desktop(
       session,
@@ -154,6 +157,8 @@ export class Telephony {
     // each does without the others: a phone without contacts still calls
     const failed = (what: string) => (error: unknown) => this.o.log(`${what}:`, message(error));
     await Promise.all([this.desktop.start().catch(failed("desktop")), this.sound.start().catch(failed("sound")), this.modem.start().catch(failed("modem")), this.readContacts().catch(() => {})]);
+    // the modem has told its calls by now
+    if (!this.calls.size) this.mendSound();
   }
 
   close() {
@@ -441,7 +446,9 @@ export class Telephony {
     this.callsChanged();
     // a declined or blocked one goes at once
     setTimeout(() => {
-      if (this.calls.delete(path)) this.callsChanged();
+      if (!this.calls.delete(path)) return;
+      this.callsChanged();
+      if (!this.calls.size) this.mendSound();
     }, missed || (call.incoming && !call.since) ? 0 : ENDED_MS);
     if (missed) this.missedNotice(call);
   }
@@ -457,6 +464,17 @@ export class Telephony {
       open: () => this.open({ event: "phoneOpen", app: "phone", records: true }),
       actions: number ? [{ label: "Call Back", run: () => this.open({ event: "phoneOpen", app: "phone", number }) }] : [],
     });
+  }
+
+  /** With no call there, sees to it that the next one is heard. */
+  private mendSound() {
+    this.sound.mend(() => !this.calls.size).then(
+      (well) => {
+        if (well) return;
+        void this.desktop.notify("sound", { app: "phone", title: "No sound", body: "The phone's sound did not come back, so calls may not ring. Restarting the phone should help.", category: "device.error", open: () => this.open({ event: "phoneOpen", app: "phone" }) });
+      },
+      (error) => this.o.log("sound:", message(error)),
+    );
   }
 
   private callsChanged() {
