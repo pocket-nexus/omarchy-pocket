@@ -5,6 +5,8 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { Picture, Process, SystemStats } from "./protocol.ts";
+import { F9900, userDir } from "./f9900.ts";
+import { OMARCHY_PATH } from "./paths.ts";
 
 const read = (path: string) => {
   try {
@@ -102,6 +104,8 @@ export function pictures(home: string): Picture[] {
   const out: Picture[] = [];
   const dirs = [
     { dir: join(home, "Pictures"), group: "Pictures" },
+    // the f9900's folders go by its language, and its camera has its own
+    ...(F9900 ? [join(home, "Pictures", "Camera"), userDir(home, "PICTURES", "Pictures")].filter((d, i, all) => d !== join(home, "Pictures") && all.indexOf(d) === i).map((dir) => ({ dir, group: "Pictures" })) : []),
     { dir: join(home, ".local", "state", "omarchy", "current", "theme", "backgrounds"), group: "Backgrounds" },
   ];
   for (const { dir, group } of dirs) {
@@ -118,16 +122,18 @@ export function pictures(home: string): Picture[] {
   return out;
 }
 
+const notesDir = (home: string) => join(F9900 ? userDir(home, "DOCUMENTS", "Documents") : join(home, "Documents"), "Notes");
+
 /** Notes live as Markdown files in ~/Documents/Notes; a name is a bare file name. */
 function notePath(home: string, name: string): string {
-  const dir = join(home, "Documents", "Notes");
+  const dir = notesDir(home);
   const path = resolve(dir, basename(name));
   if (!path.startsWith(dir) || !path.endsWith(".md")) throw new Error(`not a note: ${name}`);
   return path;
 }
 
 export function notes(home: string): string[] {
-  const dir = join(home, "Documents", "Notes");
+  const dir = notesDir(home);
   mkdirSync(dir, { recursive: true });
   return readdirSync(dir)
     .filter((n) => n.endsWith(".md"))
@@ -140,7 +146,7 @@ export function noteRead(home: string, name: string): string {
 
 export function noteWrite(home: string, name: string, text: string) {
   const path = notePath(home, name);
-  mkdirSync(join(home, "Documents", "Notes"), { recursive: true });
+  mkdirSync(notesDir(home), { recursive: true });
   writeFileSync(`${path}.tmp`, text);
   renameSync(`${path}.tmp`, path);
 }
@@ -148,6 +154,6 @@ export function noteWrite(home: string, name: string, text: string) {
 /** Omarchy's screensaver text, as omarchy-screensaver hands it to ttfx;
  *  Omarchy's logo when the branding file is missing. */
 export function screensaverText(home: string): string {
-  const text = read(join(home, ".config", "omarchy", "branding", "screensaver.txt")) || read("/usr/share/omarchy/logo.txt");
+  const text = read(join(home, ".config", "omarchy", "branding", "screensaver.txt")) || read(join(OMARCHY_PATH, "logo.txt"));
   return text.replace(/\s+$/, "");
 }

@@ -17,14 +17,18 @@ import { conditions, request, run } from "../bridge.ts";
 import type { App } from "../../../daemon/protocol.ts";
 import { C } from "../classes.ts";
 import { MENU } from "../generated/menu.ts";
-import { UCONSOLE } from "../screen.ts";
-import { conditionsOf, pathTo, PROVIDERS, providerRows, ROOT_TITLE, row, shown, type MenuItem, type MenuLevel, type Truth } from "../menu.ts";
+import { CARD_HEADER_H, CARD_ROW_H, F9900, UCONSOLE } from "../screen.ts";
+import { conditionsOf, openRows, pathTo, PROVIDERS, providerRows, ROOT_TITLE, row, shown, type MenuItem, type MenuLevel, type OwnWindow, type Truth } from "../menu.ts";
 import { keyRepeating } from "../keys.ts";
+import { phoneMenu } from "../phone-menu.ts";
+import { toggleSheet } from "./keysheet.tsx";
 import { serve } from "../system.ts";
 import { applets } from "../applets/applet.ts";
-import { openWindow } from "../windows.ts";
+import { endWindow, openWindow } from "../windows.ts";
+import { focusWindow, occupied, windowById, windowsOn, WORKSPACES } from "../workspaces.ts";
 import { openPackage } from "../packages.ts";
-import { CARD_H, CARD_W } from "./geometry.ts";
+import { phoneAppsOpen, stayOnShell, whileRunning } from "../phone-windows.ts";
+import { CARD_BOX, CARD_ROWS, CARD_RULE, CARD_W } from "./geometry.ts";
 import { createList, List, type ListState } from "../deck/list.tsx";
 import { PIN, pinIds } from "../deck/pins.ts";
 import { glide, place } from "../motion.ts";
@@ -32,12 +36,12 @@ import type { TouchFrame } from "../touch.ts";
 import { PANELS, showPanel, type PanelName } from "./panels.tsx";
 import { openThemePicker } from "./picker.tsx";
 import { toast } from "./toasts.tsx";
+import { windowTitle } from "./windows.tsx";
 import { color } from "../theme.ts";
 
-const H = CARD_H;
-const HEADER_H = 26;
-const ROW_H = 22;
-const ROWS = Math.floor((H - HEADER_H - 4) / ROW_H);
+const HEADER_H = CARD_HEADER_H;
+const ROW_H = CARD_ROW_H;
+const ROWS = CARD_ROWS;
 const CHECK = "\u{f012c}";
 const CHEVRON = "\u{f0142}";
 const ERROR = "\u{f015a}";
@@ -65,11 +69,14 @@ const levelFor = (title: string, items: MenuItem[]): MenuLevel => ({ title, item
   // the uConsole gives its panel back to Raspberry Pi OS's desktop
   // (uconsole/rootfs: omarchy-pocket-session in Omarchy's root)
   const system = MENU.find((item) => item.id === "system");
-  if (UCONSOLE && system && !system.children.some((item) => item.id === "system.desktop")) {
+  if (UCONSOLE && !F9900 && system && !system.children.some((item) => item.id === "system.desktop")) {
     const at = system.children.findIndex((item) => item.id === "system.lock");
     system.children.splice(at + 1, 0, row("system.desktop", "\u{f043f}", "Raspberry Pi Desktop", "omarchy-pocket-session off"));
   }
 }
+
+// the f9900 is no Arch machine: the rows that work there (phone-menu.ts)
+if (F9900) MENU.splice(0, MENU.length, ...phoneMenu(MENU));
 
 const [stack, setStack] = createSignal<MenuLevel[]>([levelFor(ROOT_TITLE, MENU)]);
 const [menuOpen, setMenuOpen] = createSignal(false);
@@ -78,7 +85,8 @@ export { menuOpen };
 /** Shows the menu at its root, or closes it. */
 export function toggleMenu() {
   if (!menuOpen()) {
-    setStack((s) => s.slice(0, 1));
+    // at the row it was left on, without what was typed to find an app
+    setStack(([root]) => [root!.filter ? levelFor(ROOT_TITLE, MENU) : root!]);
     refreshApps();
   }
   setMenuOpen(!menuOpen());
@@ -106,11 +114,22 @@ function matchRank(label: string, needle: string): number | null {
   return /[\s._-]/.test(text[at - 1] ?? "") ? 2 : 3;
 }
 
+const EVERY = Array.from({ length: WORKSPACES }, (_, ws) => ws);
+/** Something is open: one of the phone's apps, or a window of the shell's own. */
+const anyOpen = () => phoneAppsOpen() || EVERY.some(occupied);
+/** The shell's own windows, by workspace. */
+const ownWindows = (): OwnWindow[] =>
+  EVERY.flatMap((ws) => windowsOn(ws).map((w) => ({ id: w.id, ws, name: w.kind === "terminal" ? "Terminal" : windowTitle(w), title: windowTitle(w) })));
+
+/** Open Apps' rows. Without one of the phone's apps no command is asked. */
+const listOpen = (item: MenuItem): Promise<MenuItem[]> =>
+  (phoneAppsOpen() ? run(PROVIDERS[item.provider]!.script).then((result) => result.stdout, () => "") : Promise.resolve("")).then((output) => openRows(item.id, output, ownWindows()));
+
 /** The level's rows: those their `when` admits, then those the filter keeps.
  *  The root's filter takes in every app as well: a better match goes first,
  *  and at the same rank an app goes before a row of the menu. */
 const rows = (l: MenuLevel) => {
-  const admitted = shown(l.items, truth());
+  const admitted = shown(l.items, truth(), anyOpen());
   if (!l.filter) return admitted;
   const needle = l.filter.toLowerCase();
   const apps = l.title === ROOT_TITLE ? allApps() : [];
@@ -190,6 +209,19 @@ export function showApps() {
   setMenuOpen(true);
 }
 
+/** The f9900's middle key held: the open apps, or every app when none is open. */
+export function showOpenApps() {
+  const item = MENU.find((entry) => entry.provider === "phone-windows");
+  if (!item) return showApps();
+  void listOpen(item).then((open) => {
+    if (!open.length) return showApps();
+    refreshApps();
+    entering = 1;
+    setStack([levelFor(ROOT_TITLE, MENU), levelFor(item.title, open)]);
+    setMenuOpen(true);
+  });
+}
+
 /** The row the menu has selected. */
 export const selectedItem = (): MenuItem | undefined => {
   const l = level();
@@ -233,8 +265,14 @@ const MARKS: Record<string, string> = {
   podcasts: "\u{f0994}",
   spotify: "\u{f04c7}",
   home: "\u{f07d0}",
+  ...(F9900 ? {
+    calls: "\u{f03f2}", chats: "\u{f0369}", firefox: "\u{f0239}", contacts: "\u{f06cb}", camera: "\u{f0100}", settings: "\u{f0493}",
+    "mobile settings": "\u{f011c}", calculator: "\u{f00ec}", calendar: "\u{f00ed}", clocks: "\u{f0954}", web: "\u{f059f}", portfolio: "\u{f024b}",
+    "text editor": "\u{f0219}", software: "\u{f03d6}", gapless: "\u{f075a}", clapper: "\u{f040c}", "image viewer": "\u{f02e9}", "eye of gnome": "\u{f02e9}",
+    "document viewer": "\u{f0219}", "file roller": "\u{f05c4}", usage: "\u{f0128}", flclash: "\u{f0582}", "fcitx 5 configuration": "\u{f030c}",
+  } : {}),
 };
-const iconOf = (app: App) => (app.applet ? (MARKS[app.name.toLowerCase()] ?? APPLET) : APP);
+const iconOf = (app: App) => (app.applet || F9900 ? (MARKS[app.name.toLowerCase()] ?? APPLET) : APP);
 
 /** The shell's own windows first (Terminal, Agent, the applets), then packages and terminal programs. */
 const appRows = (): Promise<MenuItem[]> => {
@@ -244,10 +282,19 @@ const appRows = (): Promise<MenuItem[]> => {
     ...applets().map((a) => ({ ...row(`apps.${a.id}`, a.icon, a.title, ""), open: a.id })),
   ];
   return request<App[]>({ method: "apps" }).then(
-    (apps) => [...windows, ...apps.map((a) => ({ ...row(`apps.${a.id}`, iconOf(a), a.name, a.command), applet: a.applet, aux: a.aux, appletSurface: a.appletSurface, pad: a.pad === true, hover: a.hover === true }))],
-    () => windows,
+    (apps) => arranged(windows, apps, apps.map((a) => ({ ...row(`apps.${a.id}`, iconOf(a), a.name, a.command), applet: a.applet, aux: a.aux, appletSurface: a.appletSurface, pad: a.pad === true, hover: a.hover === true }))),
+    () => arranged(windows, [], []),
   );
 };
+
+/** The shell's windows, then the rest; on the f9900 what a phone is for
+ *  (calls, messages, the browser) comes right after the terminal. */
+function arranged(windows: MenuItem[], apps: App[], rows: MenuItem[]): MenuItem[] {
+  if (!F9900) return [...windows, ...rows];
+  const phone = (w: MenuItem) => w.open === "phone" || w.open === "messages";
+  const first = rows.filter((_, i) => apps[i]!.first);
+  return [...windows.slice(0, 1), ...windows.filter(phone), ...first, ...windows.slice(1).filter((w) => !phone(w)), ...rows.filter((_, i) => !apps[i]!.first)];
+}
 
 /** The search's apps, read again each time the menu opens or the deck's pins show: one may have been installed. */
 export function refreshApps() {
@@ -266,6 +313,8 @@ function openProvider(item: MenuItem) {
   const failed = (error: unknown) => toast({ icon: ERROR, title: item.label, body: String(error), tone: "error" });
   if (item.provider === "apps") {
     void appRows().then(fill);
+  } else if (item.provider === "phone-windows") {
+    void listOpen(item).then(fill);
   } else if (PROVIDERS[item.provider]) {
     run(PROVIDERS[item.provider]!.script).then((result) => fill(providerRows(item.id, item.provider, result.stdout)), failed);
   } else toast({ icon: INFO, title: item.label, body: `The ${item.provider} list is not in Omarchy Pocket`, tone: "info" });
@@ -275,21 +324,46 @@ function activate(item: MenuItem) {
   if (item.children.length) return push(item);
   if (item.disabled && truth()[item.disabled]) return;
   if (item.provider) return openProvider(item);
+  if (item.open === "keys") {
+    closeMenu();
+    return toggleSheet();
+  }
+  if (item.window) {
+    closeMenu();
+    const w = windowById(item.window.id);
+    if (!w) return;
+    // closed from over one of the phone's apps, that app comes back
+    if (item.window.close) return endWindow(w);
+    stayOnShell();
+    return focusWindow(w.id);
+  }
   if (item.open) {
     // the window takes the stage; the menu is at its root when it comes back
     if (openWindow(item.open)) closeMenu();
+    stayOnShell();
     return;
   }
   if (item.applet) {
     // a package opens in a window beside the focused one, as any window does
     closeMenu();
+    stayOnShell();
     openPackage(item.applet, item.label, item.aux === true, item.appletSurface === true, { pad: item.pad === true, hover: item.hover === true });
     return;
   }
   if (item.action) {
     // as Omarchy's menu exits once a row runs, so the card goes
     closeMenu();
-    run(item.action).then(
+    // one of the phone's own apps takes a moment to come up over the shell
+    if (F9900 && item.action.startsWith("omarchy-pocket-launch")) {
+      toast({ icon: item.icon, title: item.label, body: "opening...", tone: "info" }, 3);
+      stayOnShell();
+    }
+    // Open Apps brings another to the front
+    if (/^omarchy-pocket-windows .*focus/.test(item.action)) stayOnShell();
+    const work = run(item.action);
+    // a picture of the screen is one of the app, back in front by then
+    if (item.action !== "omarchy-capture-screenshot") whileRunning(work);
+    work.then(
       (result) => {
         if (result.code !== 0) {
           toast({ icon: ERROR, title: `${item.label} failed (${result.code ?? "signal"})`, body: lastLine(result.stderr) || lastLine(result.stdout), tone: "error" });
@@ -314,6 +388,13 @@ export function summon(id: string) {
   return true;
 }
 
+/** The menu, open at `id`. */
+export function showMenu(id: string) {
+  summon(id);
+  refreshApps();
+  setMenuOpen(true);
+}
+
 // `omarchy-shell shell summon|toggle omarchy.menu '{"menu":"system"}'` and Omarchy's
 // menu aliases land here; other plugins are not in Omarchy Pocket yet.
 function summonPlugin(id: string, payloadJson: string) {
@@ -322,9 +403,7 @@ function summonPlugin(id: string, payloadJson: string) {
     try {
       menu = JSON.parse(payloadJson || "{}").menu || "root";
     } catch {}
-    summon(menu);
-    refreshApps();
-    setMenuOpen(true);
+    showMenu(menu);
     return "ok";
   }
   const panelName = id.replace(/^omarchy\./, "") as PanelName;
@@ -390,7 +469,9 @@ export function menuTouch(frame: TouchFrame) {
   list?.touch(frame, shownRows.length, (index) => {
     const item = shownRows[index];
     if (!item) return;
-    if (item.id === level().selected) activate(item);
+    // a finger on the row itself (f9900) opens it at once; a pointer picks first
+    if (F9900) select(index);
+    if (F9900 || item.id === level().selected) activate(item);
     else select(index);
   });
 }
@@ -430,8 +511,8 @@ function Level() {
     glide(node, "opacity", 1, 160);
   });
   return (
-    <View class={C.card} ref={(n: NodeMirror) => (node = n)}>
-      <List state={state} items={() => rows(level())} top={HEADER_H} rowH={ROW_H} width={CARD_W - 16} selected={() => indexIn(level())}>
+    <View class={C.card} style={CARD_BOX} ref={(n: NodeMirror) => (node = n)}>
+      <List state={state} items={() => rows(level())} top={HEADER_H} rowH={ROW_H} pad={(ROW_H - 22) / 2} width={CARD_W - 16} selected={() => indexIn(level())}>
         {(item) => <Row item={item} selected={() => level().selected === item().id} />}
       </List>
       <Show when={level().filter && rows(level()).length === 0}>
@@ -451,12 +532,12 @@ export function MenuCard() {
   // a level remounts when the stack changes depth or contents, not on a move
   const levelItems = createMemo(() => level().items);
   return (
-    <View class={C.card} style={{ bgColor: color("darker_background") }}>
+    <View class={C.card} style={{ ...CARD_BOX, bgColor: color("darker_background") }}>
       <Text class={C.crumbs} style={{ textColor: color("accent") }}>{crumbs()}</Text>
       <Show when={level().filter}>
         <Text class="absolute right-[12] top-[6] font-mono text-sm leading-[16]" style={{ textColor: color("bright_foreground") }}>{`${level().filter}_`}</Text>
       </Show>
-      <View class={C.cardRule} style={{ bgColor: color("muted") }} />
+      <View class={C.cardRule} style={{ ...CARD_RULE, bgColor: color("muted") }} />
       <Show when={levelItems()} keyed>
         {(_items) => <Level />}
       </Show>

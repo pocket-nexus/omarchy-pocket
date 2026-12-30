@@ -10,15 +10,20 @@ use std::{fs::File, io, os::fd::AsRawFd, path::Path, rc::Rc};
 
 pub type Pack = Rc<dyn AsRef<[u8]>>;
 
-struct Mapped {
+/// A read-only file installed by atomic rename. The f9900 shell bundle
+/// follows the same update protocol as the fonts.
+pub(crate) struct Mapped {
     at: *const u8,
     len: usize,
 }
 
 impl Mapped {
-    fn open(path: &Path) -> io::Result<Self> {
+    pub(crate) fn open(path: &Path, limit: usize) -> io::Result<Self> {
         let file = File::open(path)?;
         let len = usize::try_from(file.metadata()?.len()).map_err(io::Error::other)?;
+        if len > limit {
+            return Err(io::Error::other("file too large to map"));
+        }
         // the mapping outlives the descriptor; the file is replaced by a rename, never rewritten
         let at = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
         if at == libc::MAP_FAILED {
@@ -44,7 +49,7 @@ impl Drop for Mapped {
 /// and draws a box for each character its packages did not bake.
 pub fn beside(package: &Path, name: &str) -> Option<Pack> {
     let path = package.with_file_name(name);
-    match Mapped::open(&path) {
+    match Mapped::open(&path, isize::MAX as usize) {
         Ok(pack) => Some(Rc::new(pack)),
         Err(failure) => {
             eprintln!("omarchy-pocket-host: {}: {failure}", path.display());

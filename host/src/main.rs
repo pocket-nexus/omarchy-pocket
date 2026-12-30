@@ -15,7 +15,7 @@
 //! renderer and two in-memory panels written to DIR/<tick>-top.xrgb and
 //! DIR/<tick>-bottom.xrgb at each `shot` event (shot.rs). The device itself
 //! never renders on the CPU.
-use pocket_drivers::{Clock, InputClasses};
+use pocket_drivers::{Clock, InputClasses, PackageSource};
 use pocket_linux_hooks::{FileSource, MonotonicClock};
 use pocket_package::source::LoadedPackage;
 use pocket_runtime::{timing::TickSchedule, Profile, Runtime, RuntimeConfig};
@@ -32,17 +32,27 @@ mod children;
 mod compositor;
 #[cfg(target_os = "linux")]
 mod egl;
+#[cfg_attr(not(all(target_os = "linux", feature = "wayland")), allow(dead_code))]
+mod f9900;
 #[cfg(target_os = "linux")]
+#[cfg_attr(feature = "wayland", allow(dead_code))]
 mod floor;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(feature = "wayland")))]
 mod gpu;
+#[cfg(all(target_os = "linux", feature = "wayland"))]
+#[path = "gpu_wayland.rs"]
+mod gpu;
+#[cfg(all(target_os = "linux", feature = "wayland"))]
+mod toplevels;
+#[cfg(all(target_os = "linux", feature = "wayland"))]
+mod window;
 mod font;
 mod guest;
 mod media;
 mod net;
 mod shot;
 mod system;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(any(not(target_os = "linux"), feature = "wayland"), allow(dead_code))]
 mod uconsole;
 
 #[allow(dead_code)] // The export defines every fact; the program reads some.
@@ -63,7 +73,7 @@ mod profile {
 /// The gamepad (`ANBERNIC-rk3568-keys`), measured on the device and matching
 /// the stock firmware's SDL mapping: A confirms (CIRCLE, the framework's focus
 /// press), B goes back. The D-pad is a hat; the sticks are GAMEPAD_STICKS.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(feature = "wayland")))]
 const GAMEPAD: &[(u16, u32)] = {
     use pocket_spec::btn;
     &[
@@ -83,11 +93,16 @@ const GAMEPAD: &[(u16, u32)] = {
 /// The gamepad's two sticks, as the stock SDL entry orders its axes
 /// (leftx:a0, lefty:a1, rightx:a2, righty:a3 over ABS_Z, ABS_RX, ABS_RY,
 /// ABS_RZ, each -4096..4096), and the Pocket axis each one reports.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(feature = "wayland")))]
 const GAMEPAD_STICKS: &[(u16, u32)] = &[(2, 0), (3, 1), (4, 2), (5, 3)];
 /// The ClockworkPi uConsole's profile: one panel, its keyboard's functions.
 fn uconsole() -> bool {
     profile::ID == "clockwork-uconsole"
+}
+/// The f9900 phone's profile: one touch panel and a keyboard, in a
+/// full-screen window of the phone's own Wayland desktop (f9900.rs).
+fn f9900() -> bool {
+    profile::ID == "f9900"
 }
 const PACKAGE_LIMIT: usize = 64 * 1024 * 1024;
 const DEFAULT_PACKAGE: &str = "/usr/share/pocketjs/omarchy-pocket.pkb";
@@ -138,6 +153,12 @@ fn options() -> Result<Option<Options>, Box<dyn Error>> {
             "--help" => {
                 println!("omarchy-pocket-host [--package app.pkb] [--card /dev/dri/card0] [--top DSI-1] [--bottom DSI-2]\n                  [--input /dev/input/eventN]... [--touch-on-top] [--bridge PATH] [--check]\n                  [--shot DIR --script \"30:DOWN 45:tap@256,190 90:shot\"]\nProfile {} is compiled in. Default package: {DEFAULT_PACKAGE}. Default bridge: $XDG_RUNTIME_DIR/omarchy-pocket/bridge.sock, omarchy-pocketd's socket. Touch lands on the lower panel unless --touch-on-top. The program exits on SIGINT, SIGTERM, or after the script's last event.", profile::ID);
                 return Ok(None);
+            }
+            // the phone's other windows, for the menu (toplevels.rs)
+            #[cfg(all(target_os = "linux", feature = "wayland"))]
+            "--windows" => {
+                let (command, id) = (args.next().unwrap_or_default(), args.next().unwrap_or_default());
+                std::process::exit(toplevels::run(&command, &id)?);
             }
             "--check" => output.check = true,
             "--touch-on-top" => output.touch_on_top = true,
@@ -196,7 +217,7 @@ impl Presented {
     /// Whether `/tmp/pocket-shot` waits for a frame, checked twice a second.
     fn readback_due(&mut self) -> bool {
         self.ticks = self.ticks.wrapping_add(1);
-        self.ticks % 30 == 0 && std::path::Path::new("/tmp/pocket-shot").exists()
+        (self.ticks % 30 == 0 || f9900()) && std::path::Path::new("/tmp/pocket-shot").exists()
     }
 }
 
@@ -301,15 +322,28 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     let profile = profile.clone();
     let top = profile.viewport;
     let bottom = profile.auxiliary.unwrap();
-    let source = FileSource::open(path)?;
-    if pocket_drivers::PackageSource::length(&source).map_err(error)? > PACKAGE_LIMIT {
+    // Only the installed shell has the installer's atomic replacement
+    // guarantee. Development bundles can be rewritten in place.
+    let bundle = if f9900() && std::env::var_os("HOME").is_some_and(|home| {
+        *path == PathBuf::from(home).join(".local/share/omarchy-pocket/omarchy-pocket.pkb")
+    }) {
+        guest::bundle::Bundle::open(path, PACKAGE_LIMIT).ok()
+    } else {
+        None
+    };
+    let source: Box<dyn PackageSource> = match &bundle {
+        Some(mapped) => Box::new(mapped.clone()),
+        None => Box::new(FileSource::open(path)?),
+    };
+    if source.length().map_err(error)? > PACKAGE_LIMIT {
         return Err(error("package exceeds 64 MiB").into());
     }
     let pixels = top[0] as usize * top[1] as usize + bottom[0] as usize * bottom[1] as usize;
     let mut runtime = Runtime::new(RuntimeConfig {
         profile_hash: profile::PROFILE_HASH,
         host_abi: profile::HOST_ABI,
-        heap_limit: 48 * 1024 * 1024,
+        // a density-3 shell, which only --shot runs here, gets what android.rs gives it
+        heap_limit: if profile.density > 2 { 64 } else { 48 } * 1024 * 1024,
         frame_buffer_budget: pixels * 8,
         profile: profile.clone(),
     })
@@ -319,6 +353,8 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     let mut compositor: Option<compositor::Compositor> = None;
     #[cfg(target_os = "linux")]
     let mut probe: Option<floor::InputProbe> = None;
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    let mut window: Option<window::SharedWindow> = None;
     let trackball: uconsole::SharedTrackball = Default::default();
     let mut shot = match options.shot.clone() {
         Some(directory) => {
@@ -329,13 +365,19 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
                 &mut runtime,
                 renderer,
                 [top, bottom],
-                profile.auxiliary_logical[0],
+                if f9900() { (0, profile.logical_viewports[0]) } else { (1, profile.auxiliary_logical[0]) },
                 directory,
                 options.script.as_deref().unwrap_or(""),
             )?)
         }
         None => {
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", feature = "wayland"))]
+            {
+                let (c, w) = attach_window(&mut runtime, &profile)?;
+                compositor = Some(c);
+                window = Some(w);
+            }
+            #[cfg(all(target_os = "linux", not(feature = "wayland")))]
             {
                 let (c, p) = attach_devices(&mut runtime, &profile, options, &trackball)?;
                 compositor = Some(c);
@@ -347,23 +389,36 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         }
     };
     runtime
-        .set_package_source(Box::new(source))
+        .set_package_source(source)
         .map_err(error)?;
     let traffic: guest::Traffic = Default::default();
     let profile_request: guest::ProfileRequest = Default::default();
-    // a --shot run has no daemon to talk to
-    let bridge = options.shot.is_none().then(|| options.bridge.clone().unwrap_or_else(default_bridge));
+    // a --shot run has no daemon to talk to, unless --bridge names one
+    let bridge = options.bridge.clone().or_else(|| options.shot.is_none().then(default_bridge));
+    let connected = bridge.is_some();
     let bridge = std::rc::Rc::new(std::cell::RefCell::new(bridge::Bridge::new(bridge)));
     let net = net::Hub::new(bridge.clone());
     let children = children::Children::new(net.clone(), font::beside(path, "apps.font"));
     let mut guest = guest::BridgedGuest::new(bridge.clone(), traffic.clone(), profile_request.clone(), children.clone(), net);
+    guest.bundle = bundle;
     // PocketJS's system.wifi: NetworkManager through omarchy-pocketd (a --shot run has no daemon)
-    if options.shot.is_none() {
+    if connected {
         guest.set_wifi(std::rc::Rc::new(std::cell::RefCell::new(system::DaemonWifi::new(bridge))));
     }
     if uconsole() {
         let trackball = trackball.clone();
         guest.set_trackball(std::rc::Rc::new(move || trackball.borrow_mut().take()));
+    }
+    // the phone's own apps lie on the shell's workspaces
+    #[cfg(all(target_os = "linux", feature = "wayland"))]
+    if let Some(window) = &window {
+        let (raised, closed, told) = (window.clone(), window.clone(), window.clone());
+        guest.set_phone(guest::Phone {
+            raise: std::rc::Rc::new(move |id| raised.borrow_mut().raise(id)),
+            close: std::rc::Rc::new(move || closed.borrow_mut().close_front()),
+            places: default_bridge().with_file_name("places.json"),
+        });
+        guest.set_injected(Box::new(move || told.borrow_mut().news().into_iter().collect()));
     }
     runtime.set_guest(Box::new(guest)).map_err(error)?;
     runtime.boot().map_err(error)?;
@@ -379,15 +434,36 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     let mut again = (false, false);
     // the clock floors: up at input or a present, down after two idle seconds
     #[cfg(target_os = "linux")]
-    let mut floors = (shot.is_none()).then(floor::Floors::new);
+    let mut floors = (shot.is_none() && !f9900()).then(floor::Floors::new);
     // OMARCHY_POCKET_TIMING=1: mean costs of each tick's phases every 5 s;
     // =frames[=<ms>]: and each tick over 20 ms (or <ms>)
     let mut timing = std::env::var("OMARCHY_POCKET_TIMING").ok().map(|v| {
         let frames = v.strip_prefix("frames").map(|ms| std::time::Duration::from_millis(ms.trim_start_matches('=').parse().unwrap_or(20)));
         Timing { frames, each: v == "presents", ..Timing::default() }
     });
+    // a frame the f9900's compositor was not ready for, still to be shown
+    let mut owed = false;
+    // the same for the shell's bar over the phone's own apps
+    let mut bar_owed = false;
     while !STOP.load(Ordering::Relaxed) {
-        schedule.wait_next(&mut clock).map_err(error)?;
+        // its window keeps the time: the display's frames, and slower while nothing moves
+        #[cfg(all(target_os = "linux", feature = "wayland"))]
+        let turn = match &window {
+            Some(window) => {
+                let mut window = window.borrow_mut();
+                let turn = window.next(&STOP)?;
+                if !window.is_open() {
+                    break;
+                }
+                Some((turn.present, turn.again, turn.bar, turn.bar_new))
+            }
+            None => None,
+        };
+        #[cfg(not(all(target_os = "linux", feature = "wayland")))]
+        let turn: Option<(bool, bool, bool, bool)> = None;
+        if turn.is_none() {
+            schedule.wait_next(&mut clock).map_err(error)?;
+        }
         if let Some(shot) = shot.as_mut() {
             if !shot.before_tick() {
                 break;
@@ -410,11 +486,37 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         let advanced = timing.as_ref().map(|_| std::time::Instant::now());
         // --shot frames, GPU readbacks and an app's new frame need every
         // panel presented
-        let forced = shot.is_some() || presented.readback_due() || app_frames;
+        let readback = presented.readback_due();
+        let forced = shot.is_some() || readback || app_frames;
         let (changed_top, changed_bottom) = presented.changed(&runtime)?;
-        let top = changed_top || forced || again.0;
-        let bottom = changed_bottom || forced || again.1;
+        let mut top = changed_top || forced || again.0;
+        let mut bottom = changed_bottom || forced || again.1;
         again = (changed_top || forced, changed_bottom || forced);
+        // what the shell asked to the front this tick has its picture first: its
+        // own window's, or the bar's over an app
+        #[cfg(all(target_os = "linux", feature = "wayland"))]
+        let raising = match window.as_ref().and_then(|w| w.borrow().raising()) {
+            Some((window::Raising::Shell, ready)) => (ready, false),
+            Some((window::Raising::App, ready)) => (false, ready),
+            None => (false, false),
+        };
+        #[cfg(not(all(target_os = "linux", feature = "wayland")))]
+        let raising = (false, false);
+        if let Some((present, seen_again, bar_ready, bar_new)) = turn {
+            // one window: nothing shows the auxiliary surface, and no flip needs a second
+            (again, bottom) = ((false, false), false);
+            owed |= changed_top || forced || seen_again;
+            // a screenshot is drawn with the screen off too
+            top = owed && (present || readback || raising == (true, false));
+            owed &= !top;
+            bar_owed |= changed_top || bar_new;
+            let bar = bar_owed && (bar_ready || raising == (false, true));
+            bar_owed &= !bar;
+            #[cfg(all(target_os = "linux", feature = "wayland"))]
+            gpu::draw(bar, top);
+            // the bar is the window's frame, drawn and not shown there
+            top |= bar;
+        }
         let changed = top || bottom;
         let drawn = timing.as_ref().map(|_| std::time::Instant::now());
         // the daemon's traffic keeps the clocks up too: a terminal printing,
@@ -426,12 +528,19 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
             }
             floors.tick(changed || forced || input || traffic.replace(false));
         }
+        #[cfg(all(target_os = "linux", feature = "wayland"))]
+        if let Some(window) = &window {
+            if changed_top || app_frames || traffic.replace(false) {
+                window.borrow_mut().wake();
+            }
+            profile_request.set(None);
+        }
         #[cfg(not(target_os = "linux"))]
         {
             traffic.set(false);
             profile_request.set(None);
         }
-        if changed || forced {
+        if changed || (forced && turn.is_none()) {
             if timing.as_ref().is_some_and(|t| t.each) {
                 eprintln!("omarchy-pocket-host: present top={top} bottom={bottom} forced={forced}");
             }
@@ -442,8 +551,12 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         } else {
             runtime.skip_presentation().map_err(error)?;
         }
+        #[cfg(all(target_os = "linux", feature = "wayland"))]
+        if let Some(window) = &window {
+            window.borrow_mut().bring();
+        }
         if let (Some(t), Some(started), Some(advanced), Some(drawn)) = (timing.as_mut(), started, advanced, drawn) {
-            t.record(started, advanced, drawn, changed || forced);
+            t.record(started, advanced, drawn, changed || (forced && turn.is_none()));
         }
         if let Some(shot) = shot.as_mut() {
             shot.after_tick()?;
@@ -453,10 +566,24 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
     Ok(())
 }
 
+/// The f9900's window on the GPU, and the seat that window reads.
+#[cfg(all(target_os = "linux", feature = "wayland"))]
+fn attach_window(runtime: &mut Runtime, profile: &Profile) -> Result<(compositor::Compositor, window::SharedWindow), Box<dyn Error>> {
+    let seat: f9900::SharedSeat = Default::default();
+    let window = std::rc::Rc::new(std::cell::RefCell::new(window::Window::open(profile.density, profile.viewport, 60, seat.clone())?));
+    let (renderer, displays, compositor) = gpu::open(window.clone(), profile.viewport, profile.auxiliary.unwrap())?;
+    let renderer = runtime.add_renderer(renderer).map_err(error)?;
+    for display in displays {
+        runtime.add_display(display, renderer).map_err(error)?;
+    }
+    runtime.add_input_source(Box::new(f9900::Input(seat))).map_err(error)?;
+    Ok((compositor, window))
+}
+
 /// Both panels on the GPU and every evdev device, with a probe on the
 /// devices for the clock floors. Linux only: on another system the program
 /// builds for --shot and its unit tests.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(feature = "wayland")))]
 fn attach_devices(
     runtime: &mut Runtime,
     profile: &Profile,

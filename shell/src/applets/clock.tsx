@@ -211,6 +211,7 @@ register({
   icon: "\u{f0954}",
   Stage,
   hint: () => "←→ turn the month · B this month · Enter stopwatch · Y resets · Tab turns the page",
+  middle: "Tab",
   press(key) {
     if (key & BTN.LEFT) setMonth((m) => m - 1);
     else if (key & BTN.RIGHT) setMonth((m) => m + 1);

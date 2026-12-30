@@ -2,15 +2,17 @@ import { defineHostConfig } from "./vendor/pocketjs/framework/src/host-config.ts
 // Validate each host contract's capabilities against host/pocket.host.config.ts.
 import "./host/pocket.host.config.ts";
 import "./uconsole/pocket.host.config.ts";
+import "./f9900/pocket.host.config.ts";
 import "./android/handhelds/ayn-thor/pocket.host.config.ts";
 import "./android/handhelds/retroid-pocket-duo-lite/pocket.host.config.ts";
 
-// Unified host config for Omarchy Pocket's shell across all four device profiles.
+// Unified host config for Omarchy Pocket's shell across all five device profiles.
 // Compile with: pocket compile --config pocket.host.config.ts --target <id> --output <file.pkb>
 export default defineHostConfig({
   hosts: [
     "./host/pocket.host.json",
     "./uconsole/pocket.host.json",
+    "./f9900/pocket.host.json",
     "./android/handhelds/ayn-thor/pocket.host.json",
     "./android/handhelds/retroid-pocket-duo-lite/pocket.host.json",
   ],
@@ -26,6 +28,7 @@ export default defineHostConfig({
         logical: [
           [512, 384],
           [640, 360],
+          [360, 270],
         ],
         presentation: "native",
       },

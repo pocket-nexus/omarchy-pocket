@@ -1,0 +1,2 @@
+#!/bin/bash
+exec omarchy-pocket-term --title=About -e omarchy-about

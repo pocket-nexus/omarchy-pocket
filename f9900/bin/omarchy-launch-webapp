@@ -1,0 +1,4 @@
+#!/bin/bash
+# A page in the phone's browser: omarchy-launch-webapp <url>
+[[ $1 =~ ^https?:// ]] || { echo "Usage: omarchy-launch-webapp <url>" >&2; exit 2; }
+exec systemd-run --user --quiet --collect -p ExitType=cgroup --slice=app.slice gio open "$1" >/dev/null 2>&1

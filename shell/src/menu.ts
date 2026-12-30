@@ -4,7 +4,7 @@
 // finds on the device (PROVIDERS); a row with an action runs it through
 // omarchy-pocketd. `when`, `checked` and `disabled` are shell commands
 // omarchy-pocketd evaluates: a row with a `when` shows once its command
-// exits 0.
+// exits 0. The f9900's Open Apps follows what the shell knows instead.
 export interface MenuItem {
   id: string;
   icon: string;
@@ -29,6 +29,10 @@ export interface MenuItem {
   hover?: boolean;
   /** a window the shell opens: "terminal" or one of its applets (applets/) */
   open?: string;
+  /** one of the shell's open windows, to go to or to close */
+  window?: { id: number; close?: boolean };
+  /** the row is there while an app or a window is open */
+  whileOpen?: boolean;
 }
 
 /** Omarchy's menu providers (plugins/menu/Menu.qml): a bash one-liner that
@@ -49,6 +53,13 @@ export const PROVIDERS: Record<string, { script: string; icon: string; action(va
     script: `current=$(omarchy-kernel get 2>/dev/null); omarchy-kernel list 2>/dev/null | while read -r k; do [[ -z $k ]] && continue; printf '%s\t%s\t%s\n' "$k" "$k" "$current"; done`,
     icon: "\u{f17c}",
     action: (value) => `omarchy-kernel set ${quote(value)}`,
+  },
+  // the f9900's open apps (f9900/bin/omarchy-pocket-windows), each to switch to and to close;
+  // the shell's own windows join them (openRows)
+  "phone-windows": {
+    script: "omarchy-pocket-windows rows",
+    icon: "\u{f05b0}",
+    action: (value) => `omarchy-pocket-windows ${quote(value)}`,
   },
   languages: {
     script: `current=$(omarchy-language 2>/dev/null); omarchy-language list 2>/dev/null | while IFS=$'\t' read -r name code english; do [[ -z $code ]] && continue; printf '%s\t%s\t%s\t%s\n' "$name" "$code" "$current" "$english"; done`,
@@ -86,6 +97,28 @@ export function providerRows(parent: string, provider: string, output: string): 
   return rows;
 }
 
+/** A window of the shell's own: `name` is its app's, `title` what its header says. */
+export interface OwnWindow {
+  id: number;
+  ws: number;
+  name: string;
+  title: string;
+}
+
+/** Open Apps' rows: the phone's apps from their provider's output, then the
+ *  shell's own windows, each to go to and to close. */
+export function openRows(parent: string, output: string, own: OwnWindow[]): MenuItem[] {
+  const rows = providerRows(parent, "phone-windows", output);
+  const names = [...rows.map((item) => item.label), ...own.map((w) => w.name)];
+  const icon = PROVIDERS["phone-windows"]!.icon;
+  for (const { id, ws, name, title } of own) {
+    // of several with one name each goes by its workspace's number, as on the bar
+    const label = names.filter((n) => n === name).length < 2 ? name : `${name} ${ws + 1}${title === name ? "" : `: ${title}`}`;
+    rows.push({ ...row(`${parent}.own-${id}`, icon, label, ""), window: { id } }, { ...row(`${parent}.close-own-${id}`, icon, `Close ${label}`, ""), window: { id, close: true } });
+  }
+  return rows;
+}
+
 export interface MenuLevel {
   title: string;
   items: MenuItem[];
@@ -102,8 +135,9 @@ export const ROOT_TITLE = "Go";
 /** Condition commands by their result; absent until evaluated. */
 export type Truth = Record<string, boolean>;
 
-export function shown(items: MenuItem[], truth: Truth): MenuItem[] {
-  return items.filter((item) => !item.when || truth[item.when] === true);
+/** The rows there are now; `open`: whether an app or a window is. */
+export function shown(items: MenuItem[], truth: Truth, open = false): MenuItem[] {
+  return items.filter((item) => (!item.when || truth[item.when] === true) && (!item.whileOpen || open));
 }
 
 /** Every condition command of the rows in `items`. */

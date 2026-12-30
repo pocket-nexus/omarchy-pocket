@@ -1,0 +1,17 @@
+#!/bin/bash
+# Opens one of the phone's own apps, by its desktop file or that file's name.
+# Phosh does it (f9900/phosh/omarchy-phosh.c), as from its own home screen: an
+# app already open comes to the front, another one starts. With no Omarchy in
+# Phosh the app starts under the user's service manager, with its environment.
+entry=$1
+if [[ $entry != */* ]]; then
+  for dir in "$HOME/.local/share/applications" "$HOME/.local/share/flatpak/exports/share/applications" /var/lib/flatpak/exports/share/applications /usr/share/applications; do
+    [[ -r $dir/$1.desktop ]] && { entry=$dir/$1.desktop; break; }
+  done
+fi
+[[ -r $entry ]] || { echo "No app $1 on this phone" >&2; exit 1; }
+actions=(dev.omarchy.Phosh /dev/omarchy/Phosh org.gtk.Actions)
+if [[ $(busctl --user call "${actions[@]}" List 2>/dev/null) == *'"open"'* ]]; then
+  exec busctl --user call "${actions[@]}" Activate 'sava{sv}' open 1 s "$(realpath -s "$entry")" 0 >/dev/null
+fi
+exec systemd-run --user --quiet --collect -p ExitType=cgroup --slice=app.slice gio launch "$entry" >/dev/null 2>&1

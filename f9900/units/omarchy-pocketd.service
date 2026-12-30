@@ -1,0 +1,18 @@
+[Unit]
+Description=Omarchy Pocket's daemon: terminals, themes, panels, calls and messages
+PartOf=graphical-session.target
+After=graphical-session.target
+# without it no call comes through, so it never stops trying
+StartLimitIntervalSec=0
+
+[Service]
+Environment=OMARCHY_POCKET_PLATFORM=f9900
+Environment=OMARCHY_PATH=%h/.local/share/omarchy-pocket/omarchy
+Environment=PATH=%h/.local/share/omarchy-pocket/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games
+WorkingDirectory=%h
+ExecStart=%h/.local/share/omarchy-pocket/f9900-pocketd %h/.local/share/omarchy-pocket/omarchy-pocketd.js
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

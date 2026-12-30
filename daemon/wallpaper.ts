@@ -9,6 +9,7 @@
 // right or bottom edge is padded to a power of two and runs off the panel.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { F9900, scaledRgb } from "./f9900.ts";
 import type { WallTile } from "./protocol.ts";
 
 /** the RG DS Plus's top panel, for a request that names no size */
@@ -16,27 +17,12 @@ const PANEL: [number, number] = [1024, 768];
 const TILE = 512;
 const pow2 = (n: number) => 2 ** Math.ceil(Math.log2(n));
 /** backgrounds whose tiles stay in the runtime directory (tmpfs: RAM), for the picker's previews */
-const KEEP = 4;
+const KEEP = F9900 ? 48 : 4;
 
-export async function wallpaper(runtime: string, home: string, requested?: string, fit = false, size: [number, number] = PANEL): Promise<WallTile[]> {
-  const [W, H] = size.length === 2 && size.every((v) => Number.isInteger(v) && v > 0 && v <= 4096) ? size : PANEL;
-  const source = realpathSync(requested || join(home, ".local", "state", "omarchy", "current", "background"));
-  const stat = statSync(source);
-  const key = new Bun.CryptoHasher("md5").update(`${source}\n${stat.mtimeMs}\n${stat.size}\n${fit}\n${W}x${H}`).digest("hex").slice(0, 12);
-  const dir = join(runtime, "omarchy-pocket", "wall");
-  mkdirSync(dir, { recursive: true });
-  const tiles: WallTile[] = [];
-  for (let row = 0; row * TILE < H; row++) {
-    for (let col = 0; col * TILE < W; col++) {
-      const w = pow2(Math.min(TILE, W - col * TILE));
-      const h = pow2(Math.min(TILE, H - row * TILE));
-      tiles.push({ file: join(dir, `${key}-${col}-${row}.rgba`), x: col * TILE, y: row * TILE, w, h });
-    }
-  }
-  if (tiles.every((t) => existsSync(t.file))) return tiles;
-
-  const scaled = join(dir, `${key}.v`);
-  const raw = join(dir, `${key}.raw`);
+/** The background scaled and cropped by vips: W x H pixels of three or four bytes. */
+async function vipsPixels(source: string, base: string, W: number, H: number, fit: boolean): Promise<Uint8Array> {
+  const scaled = `${base}.v`;
+  const raw = `${base}.raw`;
   const env = { ...process.env, VIPS_CONCURRENCY: "1", VIPS_WARNING: "0" };
   const crop = fit ? [] : ["--smartcrop=centre"];
   const thumb = Bun.spawn(["vipsthumbnail", source, "--size", `${W}x${H}`, ...crop, "-o", fit ? `${scaled}.fit.v` : scaled], { env, stderr: "pipe" });
@@ -52,6 +38,28 @@ export async function wallpaper(runtime: string, home: string, requested?: strin
   const pixels = readFileSync(raw);
   rmSync(scaled, { force: true });
   rmSync(raw, { force: true });
+  return pixels;
+}
+
+export async function wallpaper(runtime: string, home: string, requested?: string, fit = false, size: [number, number] = PANEL): Promise<WallTile[]> {
+  const [W, H] = size.length === 2 && size.every((v) => Number.isInteger(v) && v > 0 && v <= 4096) ? size : PANEL;
+  const source = realpathSync(requested || join(home, ".local", "state", "omarchy", "current", "background"));
+  const stat = statSync(source);
+  const key = new Bun.CryptoHasher("md5").update(`${source}\n${stat.mtimeMs}\n${stat.size}\n${fit}\n${W}x${H}`).digest("hex").slice(0, 12);
+  // the f9900 keeps every theme's on its disk: scaling one takes python a second there
+  const dir = F9900 ? join(home, ".cache", "omarchy-pocket", "wall") : join(runtime, "omarchy-pocket", "wall");
+  mkdirSync(dir, { recursive: true });
+  const tiles: WallTile[] = [];
+  for (let row = 0; row * TILE < H; row++) {
+    for (let col = 0; col * TILE < W; col++) {
+      const w = pow2(Math.min(TILE, W - col * TILE));
+      const h = pow2(Math.min(TILE, H - row * TILE));
+      tiles.push({ file: join(dir, `${key}-${col}-${row}.rgba`), x: col * TILE, y: row * TILE, w, h });
+    }
+  }
+  if (tiles.every((t) => existsSync(t.file))) return tiles;
+
+  const pixels = F9900 ? await scaledRgb(source, W, H, fit, join(dir, key)) : await vipsPixels(source, join(dir, key), W, H, fit);
   const bands = pixels.length / (W * H);
   if (bands !== 3 && bands !== 4) throw new Error(`${source}: ${pixels.length} bytes after scaling, not ${W}x${H}`);
 

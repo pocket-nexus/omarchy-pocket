@@ -313,6 +313,13 @@ fn prefix(mods: u8, with_shift: bool) -> String {
 pub struct Keyboard {
     file: File,
     events: Vec<(u16, u16, i32)>,
+    keys: Keys,
+}
+
+/// What a keyboard's key codes say: text events, and the arrows as buttons.
+/// The f9900's come over Wayland (f9900.rs), the uConsole's from its node.
+#[derive(Default)]
+pub struct Keys {
     mods: u8,
     caps: bool,
     /// the D-pad's arrows held as buttons
@@ -323,11 +330,23 @@ pub struct Keyboard {
 
 impl Keyboard {
     pub fn open(path: &Path) -> io::Result<Self> {
-        Ok(Self { file: open(path)?, events: Vec::with_capacity(64), mods: 0, caps: false, arrows: 0, tapped: 0 })
+        Ok(Self { file: open(path)?, events: Vec::with_capacity(64), keys: Keys::default() })
+    }
+}
+
+/// Whether a held key repeats: every one but the modifiers and Caps Lock.
+pub fn repeats(code: u16) -> bool {
+    modifier(code).is_none() && code != 58
+}
+
+impl Keys {
+    /// The arrows down now, or since the last call.
+    pub fn buttons(&mut self) -> u32 {
+        self.arrows | std::mem::take(&mut self.tapped)
     }
 
     /// One key's press (value 1), repeat (2) or release (0).
-    fn key(&mut self, code: u16, value: i32, frame: &mut InputFrameBuilder) {
+    pub fn key(&mut self, code: u16, value: i32, frame: &mut InputFrameBuilder) {
         let pressed = value != 0;
         let repeat = value == 2;
         if let Some(bit) = modifier(code) {
@@ -399,11 +418,11 @@ impl InputSource for Keyboard {
         let events = std::mem::take(&mut self.events);
         for &(kind, code, value) in &events {
             if kind == 1 {
-                self.key(code, value, frame);
+                self.keys.key(code, value, frame);
             }
         }
         self.events = events;
-        frame.buttons |= self.arrows | std::mem::take(&mut self.tapped);
+        frame.buttons |= self.keys.buttons();
     }
 }
 
@@ -411,8 +430,8 @@ impl InputSource for Keyboard {
 mod tests {
     use super::*;
 
-    fn keyboard() -> Keyboard {
-        Keyboard { file: File::open("/dev/null").unwrap(), events: Vec::new(), mods: 0, caps: false, arrows: 0, tapped: 0 }
+    fn keyboard() -> Keys {
+        Keys::default()
     }
 
     fn texts(frame: &InputFrameBuilder) -> Vec<String> {

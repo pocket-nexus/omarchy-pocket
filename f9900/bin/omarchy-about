@@ -1,0 +1,21 @@
+#!/bin/bash
+# About, in a terminal: Omarchy's mark in the theme's accent and what this phone is.
+accent=$(sed -n 's/^accent *= *"#\(..\)\(..\)\(..\)".*/\1 \2 \3/p' "$HOME/.local/state/omarchy/current/theme/colors.toml" 2>/dev/null)
+read -r r g b <<<"${accent:-7a a2 f7}"
+color=$(printf '\e[38;2;%d;%d;%dm' "0x$r" "0x$g" "0x$b")
+off=$'\e[0m'
+row() { printf '  %s%-9s%s %s\n' "$color" "$1" "$off" "$2"; }
+clear
+printf '\n%s  OMARCHY POCKET%s  on f9900\n\n' "$color" "$off"
+. /etc/os-release
+row System "$PRETTY_NAME"
+row Kernel "$(uname -r)"
+row Theme "$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null)"
+row Uptime "$(uptime -p | sed 's/^up //')"
+row Processor "$(nproc) cores, $(($(cat /sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq 2>/dev/null | sort -n | tail -1) / 1000)) MHz"
+row Memory "$(free -h --si | awk '/^Mem/ {print $3 " of " $2}')"
+row Storage "$(df -h --output=used,size / | awk 'NR==2 {print $1 " of " $2}')"
+row Battery "$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)%"
+row Address "$(ip -4 -o addr show wlan0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+printf '\n  any key closes this\n'
+read -rsn1

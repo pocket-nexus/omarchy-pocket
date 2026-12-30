@@ -1,0 +1,143 @@
+#!/bin/bash
+# Omarchy Pocket as this phone's desktop: its home screen and the look of its
+# lock, and its Phone and Messages. The phone's own shell (Phosh) runs
+# underneath and does the lock's password check, notifications and sleep
+# (f9900/phosh).
+#
+#   omarchy-pocket-session on             the default desktop, now and at every start
+#   omarchy-pocket-session off            the phone as it was: Phosh's own home and lock screen, Calls and Chats
+#   omarchy-pocket-session status
+#   omarchy-pocket-session notifications  pull the phone's panel down
+#   omarchy-pocket-session renew          start anew what runs with older files than there are now
+#   omarchy-pocket-session show           bring Omarchy to the front, and up if it was stopped
+#   omarchy-pocket-session lock | reboot | shutdown     the phone's own
+units=(omarchy-pocketd.service omarchy-pocket.service)
+app=$HOME/.local/share/omarchy-pocket
+dropin=$HOME/.config/systemd/user/mobi.phosh.Shell.service.d/50-omarchy.conf
+wallpapers=$HOME/.local/state/omarchy/phone-wallpapers
+# what puts Omarchy's Phone and Messages in the place of Calls and Chats, by
+# their names: a tel: or sms: link, a notification and Phosh's lock screen ask for those
+telephony=(
+  .local/share/applications/{org.gnome.Calls,sm.puri.Chatty}.desktop
+  .local/share/dbus-1/services/{org.gnome.Calls,sm.puri.Chatty}.service
+  .config/autostart/sm.puri.Chatty-daemon.desktop
+  .config/systemd/user/calls-daemon.service.d/50-omarchy.conf
+)
+
+manager() { busctl --user call org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager "$1" >/dev/null; }
+phosh() { systemctl --user show -P MainPID mobi.phosh.Shell.service; }
+# whether the running Phosh has the library and the lock screen as they are on disk now
+dressed() {
+  local pid; pid=$(phosh)
+  grep -q "$app/phosh/omarchy-phosh.so$" "/proc/$pid/maps" 2>/dev/null &&
+    (($(stat -c %Z "$app/phosh/lockscreen.ui") <= $(date +%s) - $(ps -o etimes= -p "$pid")))
+}
+# its unit starts it again at once; open apps stay, the screen is locked
+restart_phosh() { systemctl --user daemon-reload; local pid; pid=$(phosh); ((pid > 0)) && kill "$pid"; }
+
+# a unit whose process is older than one of its files; the daemon only then, as its terminals end with it
+renew() {
+  local unit=$1 pid started file; shift
+  pid=$(systemctl --user show -P MainPID "$unit")
+  ((pid > 0)) || return 0
+  started=$(($(date +%s) - $(ps -o etimes= -p "$pid")))
+  for file in "$HOME/.config/systemd/user/$unit" "$@"; do
+    (($(stat -c %Z "$file") >= started)) && { echo "$unit: ${file##*/} is new"; systemctl --user restart "$unit"; return; }
+  done
+  return 0
+}
+
+save_wallpapers() {
+  [[ -e $wallpapers ]] && return
+  mkdir -p "${wallpapers%/*}"
+  for key in "background picture-uri" "background picture-uri-dark" "screensaver picture-uri"; do
+    echo "$key $(gsettings get org.gnome.desktop.$key)"
+  done >"$wallpapers"
+}
+restore_wallpapers() {
+  [[ -e $wallpapers ]] || return
+  while read -r schema key value; do gsettings set "org.gnome.desktop.$schema" "$key" "$value"; done <"$wallpapers"
+  rm "$wallpapers"
+}
+
+# D-Bus, systemd and the list of what opens a link read their files anew
+reread() {
+  systemctl --user daemon-reload
+  busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null
+  update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null
+  return 0
+}
+# Calls and Chats end, and do not come back by themselves; their data stays, as Omarchy's work on the same
+phone_apps_on() {
+  local file
+  for file in "${telephony[@]}"; do
+    [[ -e $HOME/$file && ! -L $HOME/$file ]] && { echo "$file is your own and stays"; continue; }
+    mkdir -p "$HOME/${file%/*}"
+    ln -sfn "$app/telephony/${file##*/}" "$HOME/$file"
+  done
+  reread
+}
+phone_apps_quit() {
+  systemctl --user stop calls-daemon.service 'app-*sm.puri.Chatty*' 'app-*org.gnome.Calls*' 2>/dev/null
+  # one that D-Bus started has no unit of its own
+  local name pid
+  for name in org.gnome.Calls sm.puri.Chatty; do
+    pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s "$name" 2>/dev/null) || continue
+    pid=${pid#u }
+    [[ $(readlink "/proc/$pid/exe") =~ /(gnome-calls|chatty)$ ]] && kill "$pid"
+  done
+  return 0
+}
+phone_apps_off() {
+  local file ours=
+  for file in "${telephony[@]}"; do
+    [[ -L $HOME/$file ]] || continue
+    rm "$HOME/$file"
+    ours=1
+  done
+  [[ $ours ]] || return 0
+  rmdir --ignore-fail-on-non-empty "$HOME/.config/systemd/user/calls-daemon.service.d"
+  reread
+  systemctl --user start calls-daemon.service
+  busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus StartServiceByName su sm.puri.Chatty 0 >/dev/null
+}
+
+case $1 in
+  on)
+    save_wallpapers
+    mkdir -p "${dropin%/*}"
+    ln -sfn "$app/phosh/50-omarchy.conf" "$dropin"
+    "$app/bin/omarchy-pocket-dress"
+    phone_apps_on
+    # the daemon waits in line for their names on D-Bus and has them when they quit
+    systemctl --user enable --now "${units[@]}"
+    phone_apps_quit
+    dressed || restart_phosh ;;
+  off)
+    systemctl --user disable --now "${units[@]}"
+    phone_apps_off
+    restore_wallpapers
+    # the quick launcher's colours, unless they are the user's own (omarchy-theme-set)
+    launcher=$HOME/.config/fuzzel/fuzzel.ini
+    [[ -f $launcher && $(head -1 "$launcher") == "# written by omarchy-theme-set" ]] && rm "$launcher"
+    [[ -L $dropin ]] || exit 0
+    rm "$dropin"
+    rmdir --ignore-fail-on-non-empty "${dropin%/*}"
+    restart_phosh ;;
+  renew)
+    renew omarchy-pocketd.service "$app"/{f9900-pocketd,omarchy-pocketd.js,ghostty-vt.wasm}
+    renew omarchy-pocket.service "$app"/{f9900-omarchy,omarchy-pocket.pkb,shell.font,apps.font}
+    # the session may have started Chats once more while the daemon was not there to hold its name
+    [[ -L $HOME/${telephony[0]} ]] && phone_apps_quit
+    exit 0 ;;
+  status)
+    systemctl --user is-active "${units[@]}"; systemctl --user is-enabled "${units[@]}"
+    dressed && echo "home and lock screen: Omarchy" || echo "home and lock screen: Phosh"
+    [[ -L $HOME/${telephony[0]} ]] && echo "calls and messages: Omarchy" || echo "calls and messages: Calls and Chats" ;;
+  show) systemctl --user start omarchy-pocket.service; WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} "$app/f9900-omarchy" --windows front ;;
+  notifications) gdbus call --session --dest dev.omarchy.Phosh --object-path /dev/omarchy/Phosh --method org.gtk.Actions.Activate notifications '[]' '{}' >/dev/null ;;
+  lock) busctl --user call org.gnome.ScreenSaver /org/gnome/ScreenSaver org.gnome.ScreenSaver Lock >/dev/null ;;
+  reboot) manager Reboot ;;
+  shutdown) manager Shutdown ;;
+  *) sed -n '2,/^units/s/^# \{0,1\}//p' "$0" | sed '$d'; exit 2 ;;
+esac

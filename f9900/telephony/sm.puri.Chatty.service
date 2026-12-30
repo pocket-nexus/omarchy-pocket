@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=sm.puri.Chatty
+Exec=/bin/false
+SystemdService=omarchy-pocketd.service

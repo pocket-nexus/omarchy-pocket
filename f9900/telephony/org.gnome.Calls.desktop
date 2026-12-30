@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Phone
+Comment=Calls, in Omarchy
+Icon=call-start-symbolic
+Exec=gapplication launch org.gnome.Calls %u
+DBusActivatable=true
+Terminal=false
+Categories=Network;Telephony;
+MimeType=x-scheme-handler/tel;
+X-Purism-FormFactor=Workstation;Mobile;

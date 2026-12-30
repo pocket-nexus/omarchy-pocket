@@ -12,7 +12,9 @@ import { onEvent, request } from "./bridge.ts";
 import type { KeySink } from "./keys.ts";
 import { watching } from "./watch.ts";
 import { toast } from "./stage/toasts.tsx";
-import { closeWindow, find, open, type Win } from "./workspaces.ts";
+import { F9900 } from "./screen.ts";
+import { phoneAppOn } from "./phone-windows.ts";
+import { closeWindow, find, open, type Win, current, focus, occupied, WORKSPACES } from "./workspaces.ts";
 
 interface AppBridge {
   openApp(path: string): number;
@@ -83,17 +85,22 @@ function learnTraits(path: string) {
   );
 }
 
-/** The function row's Back: the focused touch app hears Cross for BACK_FRAMES frames. */
-const BACK_FRAMES = 3;
-let backFor = 0;
-export const pressBack = () => {
-  backFor = BACK_FRAMES;
+/** The function row's Back: the focused touch app hears Cross for PRESS_FRAMES
+ *  frames; the f9900's middle key is its Circle. */
+const PRESS_FRAMES = 3;
+let pressFor = 0;
+let pressed = 0;
+const pressButton = (button: number) => {
+  pressed = button;
+  pressFor = PRESS_FRAMES;
 };
-/** Once per frame: the buttons a touch app hears, which are Back's alone. */
+export const pressBack = () => pressButton(BTN.CROSS);
+export const pressApplet = () => pressButton(BTN.CIRCLE);
+/** Once per frame: the buttons a touch app hears from these. */
 export function touchAppButtons(): number {
-  if (backFor === 0) return 0;
-  backFor--;
-  return BTN.CROSS;
+  if (pressFor === 0) return 0;
+  pressFor--;
+  return pressed;
 }
 
 /** An applet's touch surface in its window: its size in logical points and
@@ -144,6 +151,12 @@ const isApp = (id: number) => (w: Win) => w.kind === "app" && w.app === id;
 export function openPackage(path: string, title: string, aux: boolean, applet = false, traits?: AppletTraits) {
   const id = host?.openApp?.(path) ?? -1;
   if (id < 0) return toast({ icon: ERROR, title, body: "This host cannot run packages", tone: "error" });
+  // half of the f9900's stage is too narrow for an applet (MIN_SCALE): it gets a workspace of its own
+  const taken = (ws: number) => occupied(ws) || phoneAppOn(ws);
+  if (F9900 && applet && taken(current())) {
+    const empty = Array.from({ length: WORKSPACES }, (_, ws) => ws).find((ws) => !taken(ws));
+    if (empty !== undefined) focus(empty);
+  }
   open({ kind: "app", app: id, path, title, aux, appletSurface: applet, pad: applet && traits?.pad === true, hover: applet && traits?.hover === true });
   if (applet && traits === undefined) learnTraits(path);
 }

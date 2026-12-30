@@ -7,6 +7,7 @@ import { createSignal, type Accessor, type Setter } from "solid-js";
 import { onEvent, request } from "../bridge.ts";
 import { TERM_ROWS, type Cursor, type Run } from "../../../daemon/protocol.ts";
 import type { KeySink } from "../keys.ts";
+import { terminalPlace } from "../phone-windows.ts";
 import { closeWindow, find, focused, focusWindow, open } from "../workspaces.ts";
 import { watching } from "../watch.ts";
 
@@ -104,6 +105,11 @@ export function resizeTerminal(sid: number, cols: number, rows: number) {
   void request({ method: "termResize", sid, cols, rows });
 }
 
+/** Scrolls a session's window by `rows`, towards what came before when positive; `end` when it goes no further. */
+export function scrollTerminal(sid: number, rows: number, col: number, row: number, end: () => void) {
+  request<boolean>({ method: "termScroll", sid, rows, col, row }).then((moved) => moved || end(), end);
+}
+
 onEvent((event) => {
   switch (event.event) {
     case "termOpened":
@@ -139,7 +145,7 @@ function reconcile() {
     for (const s of list) {
       session(s.sid, s.title).setTitle(s.title);
       // a session that outlived a shell restart gets its window back
-      if (!find(isSession(s.sid))) open({ kind: "terminal", sid: s.sid });
+      if (!find(isSession(s.sid))) open({ kind: "terminal", sid: s.sid }, terminalPlace(s.sid));
     }
     for (;;) {
       const dead = find((w) => w.kind === "terminal" && !live.has(w.sid));

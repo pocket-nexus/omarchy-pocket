@@ -50,10 +50,10 @@ export interface TouchFrame {
   taps: Contact[];
 }
 
-/** Advances the tracker one frame; call once per frame. */
-export function trackTouches(): TouchFrame {
+/** Advances the tracker one frame; call once per frame. `contacts`: the deck's, or the stage's own on a device whose one panel
+ *  takes touch (stage/finger.ts). */
+export function trackTouches(contacts: readonly { id: number; x: number; y: number }[] = auxiliaryTouches()): TouchFrame {
   const now = new Map<number, Point>();
-  const contacts = auxiliaryTouches();
   watchTouches(contacts);
   for (const c of contacts) now.set(c.id, { x: c.x, y: c.y });
   remoteContacts().forEach((p, i) => now.set(REMOTE + i, p));

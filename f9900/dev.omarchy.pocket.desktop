@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Omarchy Pocket
+Comment=Tiling windows, terminals and Omarchy's themes
+Exec=@HOME@/.local/share/omarchy-pocket/bin/omarchy-pocket-session show
+Icon=dev.omarchy.pocket
+Terminal=false
+Categories=System;
+X-Purism-FormFactor=Workstation;Mobile;

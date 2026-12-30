@@ -50,6 +50,19 @@ omarchy-pocket-session on        # off: the Raspberry Pi desktop; boot / desktop
 
 From source: `bun tools/uconsole.ts all <user>@<uconsole>` builds the package and installs it over SSH.
 
+## On the f9900
+
+<p align="center"><img src="docs/media/f9900.webp" width="760" alt="Six screens of the f9900 with invented data: Omarchy's menu, a terminal, the list of conversations, a conversation, the dial pad and an incoming call"></p>
+
+The f9900 is a phone with a 720×540 touch panel over a letter keyboard, running Droidian. Omarchy Pocket is its lock and home screen: the shell laid out for one small touch panel (360×270 points) in a full-screen Wayland window, with Phosh going on underneath for the password check, notifications and sleep. The green Phone key is SUPER. Phone and Messages are windows of the shell, over ModemManager and the data GNOME Calls and Chats keep. The phone's own apps open under Omarchy's bar, each on a workspace. It installs into the user's home over SSH and needs no root; `omarchy-pocket-session off` gives the phone back as it was. [f9900/README.md](f9900/README.md) has the details.
+
+```sh
+bun tools/f9900.ts build                 # host, shell, daemon, themes, applets, the library for Phosh
+bun tools/f9900.ts install <ssh-host>    # copies what changed and makes it the desktop
+```
+
+There is no download for it yet.
+
 ## Applets
 
 <p align="center"><img src="docs/media/applets.webp" width="840" alt="Nine applets on sample data: Weather, Hacker News, GitHub, X, Discord, YouTube, Podcasts, Maps and Home"></p>
@@ -75,6 +88,7 @@ It is written on PocketUI (`@pocketjs/framework/ui`, [PocketJS docs/POCKETUI.md]
 - [docs/ayn-thor.md](docs/ayn-thor.md): the AYN Thor as an Android app: displays, the shell's geometry, input, the Linux root under proot, Android in place of the system services.
 - [docs/retroid-pocket-duo-lite.md](docs/retroid-pocket-duo-lite.md): the Retroid Pocket Duo Lite on the same app: its displays and profile, one APK for both handhelds, its controller and legend, launchers on the lower display.
 - [docs/clockwork-uconsole.md](docs/clockwork-uconsole.md): the ClockworkPi uConsole: its controls, START as SUPER, the trackball, the controls row, the turned panel, Omarchy's root under chroot, the session beside Raspberry Pi OS's desktop.
+- [f9900/README.md](f9900/README.md): the f9900 phone: its keys and touch, Phone and Messages, building and installing it, Omarchy inside Phosh, what differs from the other devices.
 - [docs/hyprland-on-libmali.md](docs/hyprland-on-libmali.md): Omarchy's Hyprland on the stock kernel through libmali (the first approach, kept as a record).
 
 | Path | Contents |
@@ -84,11 +98,13 @@ It is written on PocketUI (`@pocketjs/framework/ui`, [PocketJS docs/POCKETUI.md]
 | `host/` | omarchy-pocket-host, the device program (Rust); `libomarchy_pocket.so` for the Android handhelds (`src/android.rs`, `src/gpu_android.rs`) |
 | `android/` | the Android handhelds' app (Java, Gradle), each handheld's host profile (`handhelds/<id>/pocket.host.json`: the AYN Thor's, the Retroid Pocket Duo Lite's) and the Linux root's `start.sh` |
 | `uconsole/` | the ClockworkPi uConsole's host profile (`pocket.host.json`), its package's files (`rootfs/`: `omarchy-root`, `omarchy-pocket-session`, the session's units, PAM, polkit, logind, tmpfiles) and maintainer scripts (`debian/`), and the release it installs the root from (`release.json`) |
+| `f9900/` | the f9900 phone's host profile (`pocket.host.json`), what goes into Phosh (`phosh/`: the library, the lock screen's layout, the starter), the commands that stand in for Omarchy's scripts (`bin/`), the user units, and what puts Phone and Messages in the place of Calls and Chats (`telephony/`) |
 | `daemon/` | omarchy-pocketd (bridge, `omarchy-shell` socket, terminals, the companion's services) and the `hyprctl`/`uwsm`/`omarchy-pocket-term` shims (Bun) |
 | `spotify/` | omarchy-pocket-spotify, the Spotify service's program (Rust, on spotatui's modules) |
 | `tools/build.ts`, `tools/deploy.ts`, `tools/screenshot.ts` | build the programs, put them on a device over SSH, read both panels back from the GPU |
 | `tools/android.ts` | the Android handhelds' app, each handheld's shell package and applets, the Linux root; `exec` runs a command in the root over adb |
 | `tools/uconsole.ts` | the uConsole's host program, shell and applets, the Debian package, installing it and the session over SSH, the release |
+| `tools/f9900.ts`, `tools/phone-sim.ts` | the f9900's programs, themes and applets, installing them over SSH; a simulated phone to try Phone and Messages against |
 | `tools/omarchy-assets.ts` | Omarchy's menu, theme, wallpaper and fonts for the shell, from the pinned rc packages |
 | `image/build-root.ts`, `image/install.ts` | the system image and its installer |
 | `device/` | files for the Omarchy root (`rootfs/`) and the stock root (`stock/`: boot chooser, rescue USB link) |

@@ -17,7 +17,7 @@
 // describe what its button does not do. A layer lasts as long as its
 // shoulder: nothing on the deck latches one.
 import { BTN } from "@pocketjs/framework/input";
-import { UCONSOLE } from "./screen.ts";
+import { F9900, UCONSOLE } from "./screen.ts";
 import type { Layout } from "./wm.ts";
 
 export type Layer = "plain" | "window" | "move" | "workspace";
@@ -358,8 +358,51 @@ function uconsoleSheet(layout: Layout): { title: string; rows: SheetRow[] }[] {
   ];
 }
 
+/** The f9900's sheet: its Phone key is SUPER, held or tapped as the
+ *  uConsole's START is, and a finger does the rest (stage/finger.ts). */
+function phoneSheet(layout: Layout): { title: string; rows: SheetRow[] }[] {
+  return [
+    {
+      title: "hold the Phone key",
+      rows: [
+        { keys: "Enter", what: "terminal" },
+        { keys: "Space", what: "menu" },
+        { keys: "1-5", what: "workspace" },
+        { keys: "W", what: "close window" },
+        { keys: "F", what: "fullscreen" },
+        { keys: "J", what: labelFor("split", layout) },
+        { keys: "L", what: labelFor("layout", layout) },
+        { keys: "\u{f0141} \u{f0142}", what: "focus, then on" },
+        { keys: "click", what: "next window" },
+        { keys: "sym", what: "+ arrow: swap" },
+        { keys: "K", what: "these keys" },
+      ],
+    },
+    {
+      title: "without it",
+      rows: [
+        { keys: "Phone", what: "tap: menu" },
+        { keys: "click", what: "choose, menu" },
+        { keys: " held", what: "open apps" },
+        { keys: "Home", what: "Escape" },
+        { keys: "Back", what: "back a level" },
+        { keys: "$", what: "Ctrl, held" },
+        { keys: "sym", what: "Shift, held" },
+      ],
+    },
+    {
+      title: "a finger",
+      rows: [
+        { keys: "swipe", what: "workspace" },
+        { keys: "top", what: "status bar" },
+      ],
+    },
+  ];
+}
+
 /** The whole table the way SUPER + K lists it: one group per layer. */
 export function keySheet(layout: Layout): { title: string; rows: SheetRow[] }[] {
+  if (F9900) return phoneSheet(layout);
   if (UCONSOLE) return uconsoleSheet(layout);
   const prefix: Record<Layer, string> = { plain: "", window: "L1 +", move: "R1 +", workspace: "L1+R1" };
   const groups: { title: string; rows: SheetRow[] }[] = [];

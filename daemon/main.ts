@@ -21,7 +21,7 @@ import { bridgePath, shellPath } from "./paths.ts";
 import { levelOsd, type AppNetLine, type DaemonMessage, type Request, type RunResult, type SystemState } from "./protocol.ts";
 import { AppNet } from "./companion.ts";
 import { CLOSED, Notifications } from "./notifications.ts";
-import { Terminals, type OpenOptions } from "./term.ts";
+import { SCROLLBACK, Terminals, type OpenOptions } from "./term.ts";
 import { wallpaper } from "./wallpaper.ts";
 import * as panels from "./panels.ts";
 import * as proxy from "./proxy.ts";
@@ -37,12 +37,16 @@ import { Voice } from "./voice.ts";
 import { volumeStepper, watchVolumeKeys } from "./volume-keys.ts";
 import { ANDROID, androidState, watchAndroid } from "./android.ts";
 import { UCONSOLE, watchUconsoleKeys } from "./uconsole.ts";
+import * as phone from "./f9900.ts";
+import { Telephony } from "./telephony/index.ts";
 
 // systemd stops this unit with SIGTERM to its main process only
 // (KillMode=process): exit through process.exit so the programs services
 // supervise stop with it (Pocket Hub's tools/companion/supervise.ts)
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => process.exit(0));
 
+/** A new terminal's program. The f9900's /etc/profile would drop the omarchy commands from PATH. */
+const SHELL = phone.F9900 ? ["bash"] : ["bash", "-l"];
 const HOME = process.env.HOME ?? "/home/omarchy";
 const OUTPUT_LIMIT = 64 * 1024;
 const LINE_LIMIT = 4 * 1024 * 1024;
@@ -115,6 +119,7 @@ async function output(argv: string[]): Promise<string | null> {
  * charger's estimate; the gauge is the one to show. */
 function battery(): SystemState["battery"] {
   if (ANDROID) return androidState().battery;
+  if (phone.F9900) return phone.battery();
   const root = "/sys/class/power_supply";
   let names: string[];
   try {
@@ -146,6 +151,7 @@ async function network(): Promise<SystemState["network"]> {
 
 async function audio(): Promise<SystemState["audio"]> {
   if (ANDROID) return androidState().audio;
+  if (phone.F9900) return phone.audioState();
   const text = await output(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]);
   const match = text && /Volume:\s*([\d.]+)/.exec(text);
   return match ? { volume: Math.round(Number(match[1]) * 100), muted: text.includes("[MUTED]") } : null;
@@ -165,12 +171,13 @@ async function proxyState(): Promise<SystemState["proxy"]> {
 }
 
 async function systemState(): Promise<SystemState> {
-  const [net, sound, bt, proxied, tailnet] = await Promise.all([network(), audio(), bluetooth(), proxyState(), tailscale.state()]);
+  const [net, sound, bt, proxied, tailnet, cellular] = await Promise.all([network(), audio(), bluetooth(), proxyState(), tailscale.state(), phone.F9900 ? phone.cellular() : null]);
   return {
     battery: battery(),
     network: net,
     audio: sound,
     bluetooth: bt,
+    ...(phone.F9900 ? { cellular } : {}),
     powerProfile: panels.profile(),
     proxy: proxied,
     tailscale: tailnet,
@@ -192,8 +199,8 @@ appNet.onMedia = (next) => {
 
 // ---- the volume keys (volume-keys.ts) ---------------------------------------
 
-// on Android the app takes the volume keys (daemon/android.ts)
-if (!ANDROID) watchVolumeKeys(
+// on Android the app takes the volume keys (daemon/android.ts); the f9900's are its arrows
+if (!ANDROID && !phone.F9900) watchVolumeKeys(
   volumeStepper({
     read: audio,
     set: async (volume, unmute) => {
@@ -339,7 +346,7 @@ async function handle(socket: Socket<Peer>, request: Request) {
         result = null;
         break;
       case "termOpen":
-        result = openTerminal({ argv: request.argv?.length ? request.argv : ["bash", "-l"], title: request.title ?? "" }, false);
+        result = openTerminal({ argv: request.argv?.length ? request.argv : SHELL, title: request.title ?? "" }, false);
         break;
       case "termInput":
         terminals.get(request.sid).input(request.text);
@@ -360,6 +367,9 @@ async function handle(socket: Socket<Peer>, request: Request) {
       case "termResize":
         terminals.get(request.sid).resize(request.cols, request.rows);
         result = null;
+        break;
+      case "termScroll":
+        result = terminals.get(request.sid).scroll(request.rows, request.col, request.row);
         break;
       case "termList":
         result = terminals.list();
@@ -506,7 +516,9 @@ async function handle(socket: Socket<Peer>, request: Request) {
         result = await checkPassword(request.password);
         break;
       default:
-        throw new Error(`unknown method ${(request as { method: string }).method}`);
+        // Phone's and Messages' (daemon/telephony)
+        result = await telephony?.handle(request);
+        if (result === undefined) throw new Error(`unknown method ${(request as { method: string }).method}`);
     }
     send(socket, { id: request.id, ok: true, result });
   } catch (error) {
@@ -529,7 +541,7 @@ function listen(path: string, handlers: Parameters<typeof Bun.listen<Peer>>[0]["
 
 const ime = new Ime(join(HOME, ".local", "share", "omarchy-pocket", "ime"));
 // build the dictionary now, not on the first keystroke
-ime.prepare().catch((error) => log("ime:", error instanceof Error ? error.message : error));
+if (!phone.F9900) ime.prepare().catch((error) => log("ime:", error instanceof Error ? error.message : error));
 
 // ---- terminals ------------------------------------------------------------
 
@@ -537,7 +549,7 @@ const terminals = new Terminals({
   rows: (sid, rows, cursor, full) => broadcast({ event: "termRows", sid, rows, cursor, full }),
   title: (sid, title) => broadcast({ event: "termTitle", sid, title }),
   exit: (sid, code) => broadcast({ event: "termExit", sid, code }),
-});
+}, phone.F9900 ? SCROLLBACK : 0);
 
 /** A new session; one some program started is announced so the shell shows it. */
 function openTerminal(options: OpenOptions, announce: boolean): number {
@@ -552,10 +564,28 @@ const notifications = new Notifications({
   shown: (notice) => broadcast({ event: "notify", notice }),
   closed: (notice, reason) => broadcast({ event: "notifyClosed", notice, reason }),
 });
-notifications.start().catch((error) => log("notifications:", error instanceof Error ? error.message : error));
+// the f9900's own desktop shows them, over this one
+if (!phone.F9900) notifications.start().catch((error) => log("notifications:", error instanceof Error ? error.message : error));
 // on Android the app tells the shell when the screen goes off
-if (!ANDROID) watchSleep(() => broadcast({ event: "sleep" })).catch((error) => log("logind:", error instanceof Error ? error.message : error));
+if (phone.F9900) {
+  // its own lock screen covers this one
+} else if (!ANDROID) watchSleep(() => broadcast({ event: "sleep" })).catch((error) => log("logind:", error instanceof Error ? error.message : error));
 else watchAndroid(() => void refresh(), log);
+
+// ---- calls and texts (telephony/) -------------------------------------------
+
+const telephony = phone.F9900
+  ? new Telephony({
+      home: HOME,
+      broadcast,
+      shell: () => peers.size > 0,
+      lit: () => !phone.dark(),
+      show: () => void Bun.spawn(["omarchy-pocket-session", "show"], { stdio: ["ignore", "ignore", "ignore"] }).exited.catch(() => {}),
+      audible: phone.audible,
+      log,
+    })
+  : null;
+telephony?.start().catch((error) => log("telephony:", error instanceof Error ? error.message : error));
 
 // ---- the uConsole's brightness, mute and power keys (uconsole.ts) -----------
 
@@ -604,6 +634,7 @@ listen(bridgePath, {
     log("shell connected");
     send(socket, { event: "hello" });
     if (state) send(socket, { event: "state", state });
+    telephony?.shellReady((event) => send(socket, event));
   },
   data(socket, chunk) {
     const data = socket.data;
@@ -633,6 +664,7 @@ listen(bridgePath, {
   drain: write,
   close(socket) {
     peers.delete(socket);
+    if (!peers.size) telephony?.shellGone();
     log("shell disconnected");
   },
   error(_, error) {
@@ -692,7 +724,7 @@ function shellCall(socket: Socket<Peer>, args: string[]) {
     // `omarchy-pocket-term` (shim.ts), which xdg-terminal-exec runs
     try {
       const options = JSON.parse(rest[0] ?? "{}") as OpenOptions;
-      if (!Array.isArray(options.argv) || !options.argv.length) options.argv = ["bash", "-l"];
+      if (!Array.isArray(options.argv) || !options.argv.length) options.argv = SHELL;
       return reply(socket, `OK\x1f${openTerminal(options, true)}\x1e`);
     } catch (error) {
       log("pocket.term open:", error);
@@ -723,6 +755,19 @@ listen(shellPath, {
 });
 
 void refresh();
-setInterval(() => void refresh(), STATE_EVERY_MS);
+if (!phone.F9900) setInterval(() => void refresh(), STATE_EVERY_MS);
+else {
+  // a refresh runs nmcli and tailscale, over half a second of the phone's CPU: none
+  // while its display is off, and one as soon as it is lit
+  let [wasDark, due] = [false, 0];
+  setInterval(() => {
+    const dark = phone.dark();
+    if (!dark && (wasDark || Date.now() >= due)) {
+      due = Date.now() + STATE_EVERY_MS;
+      void refresh();
+    }
+    wasDark = dark;
+  }, 1000);
+}
 bar.watch(() => void refresh());
 log(`bridge ${bridgePath}, omarchy-shell ${shellPath}`);

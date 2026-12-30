@@ -35,6 +35,8 @@ use std::{
     rc::Rc,
 };
 
+pub mod bundle;
+
 /// Where the daemon's absolute paths are on this system's filesystem. On the
 /// RG DS Plus the daemon and the host share one root; on the Android handhelds the
 /// daemon runs in the app's Linux root under proot, so a path the shell hands
@@ -104,6 +106,7 @@ pub type ProfileRequest = Rc<Cell<Option<PowerProfile>>>;
 
 pub struct BridgedGuest {
     inner: RquickjsGuest,
+    pub bundle: Option<bundle::Bundle>,
     bridge: Rc<RefCell<Bridge>>,
     ops: Option<OpContext>,
     traffic: Traffic,
@@ -119,6 +122,20 @@ pub struct BridgedGuest {
     /// `omarchyBridge.trackball()`: what a pointing device did since the last
     /// call, [dx, dy, wheel, buttons] (the uConsole's trackball, uconsole.rs)
     trackball: Option<Rc<dyn Fn() -> [i32; 4]>>,
+    phone: Option<Phone>,
+}
+
+/// What the shell does about the phone's own apps (the f9900's, window.rs).
+#[derive(Clone)]
+#[allow(dead_code)] // the f9900's
+pub struct Phone {
+    /// `omarchyBridge.phoneApp(id)`: brings one to the front, or the shell with 0
+    pub raise: Rc<dyn Fn(u32)>,
+    /// `omarchyBridge.phoneAppClose()`: closes the one in front
+    pub close: Rc<dyn Fn()>,
+    /// `omarchyBridge.places`, `keepPlaces(text)`: where things are on the
+    /// workspaces, a text of the shell's that outlives it, but not the phone's session
+    pub places: PathBuf,
 }
 
 const TEXTURE_MAX: usize = 512;
@@ -145,7 +162,7 @@ fn load_texture(ops: &OpContext, path: &str, w: usize, h: usize) -> i64 {
 
 impl BridgedGuest {
     pub fn new(bridge: Rc<RefCell<Bridge>>, traffic: Traffic, profile: ProfileRequest, children: children::Shared, net: net::Shared) -> Self {
-        Self { inner: RquickjsGuest::default(), bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None }
+        Self { inner: RquickjsGuest::default(), bundle: None, bridge, ops: None, traffic, profile, children, net, injected: None, density: 2, wifi: None, trackball: None, phone: None }
     }
 
     /// The device's provider of PocketJS's system.wifi (system.rs).
@@ -159,9 +176,14 @@ impl BridgedGuest {
         self.trackball = Some(take);
     }
 
+    #[allow(dead_code)] // the f9900's
+    pub fn set_phone(&mut self, phone: Phone) {
+        self.phone = Some(phone);
+    }
+
     /// Lines the platform hands the shell as if the daemon had sent them,
     /// taken at the start of each guest turn.
-    #[allow(dead_code)] // the Android program's
+    #[allow(dead_code)] // the Android program's and the f9900's
     pub fn set_injected(&mut self, source: Box<dyn FnMut() -> Vec<String>>) {
         self.injected = Some(source);
     }
@@ -244,6 +266,19 @@ impl BridgedGuest {
             if let Some(take) = self.trackball.clone() {
                 object.set("trackball", Function::new(ctx.clone(), move || take().to_vec())?)?;
             }
+            if let Some(Phone { raise, close, places }) = self.phone.clone() {
+                object.set("phoneApp", Function::new(ctx.clone(), move |id: u32| raise(id))?)?;
+                object.set("phoneAppClose", Function::new(ctx.clone(), move || close())?)?;
+                object.set("places", std::fs::read_to_string(&places).unwrap_or_default())?;
+                object.set(
+                    "keepPlaces",
+                    Function::new(ctx.clone(), move |text: String| {
+                        if let Err(error) = std::fs::write(&places, text) {
+                            eprintln!("omarchy-pocket-host: {}: {error}", places.display());
+                        }
+                    })?,
+                )?;
+            }
             ctx.globals().set("omarchyBridge", object)?;
             match &self.wifi {
                 Some(wifi) => system::install_wifi(&ctx, wifi.clone()),
@@ -300,7 +335,10 @@ impl Guest for BridgedGuest {
     fn initialize(&mut self, ops: OpContext, environment: &GuestEnvironment<'_>) -> Result<(), RuntimeError> {
         self.ops = Some(ops.clone());
         self.density = environment.raster_density;
-        let initialized = self.inner.initialize(ops, environment);
+        let initialized = match &self.bundle {
+            Some(bundle) => bundle.initialize(&mut self.inner, ops, environment),
+            None => self.inner.initialize(ops, environment),
+        };
         self.report("initialize", initialized)?;
         self.install()
     }

@@ -1,0 +1,8 @@
+#!/bin/bash
+# The coding agent of the menu's Agent: $OMARCHY_AGENT, or the first of these
+# that is installed. Omarchy's own command picks one with pacman and gum.
+for agent in $OMARCHY_AGENT pi claude codex opencode; do
+  command -v "$agent" >/dev/null && exec "$agent"
+done
+printf '\n  No coding agent is installed.\n  Install pi, claude, codex or opencode, or name another in OMARCHY_AGENT.\n\n  any key closes this\n'
+read -rsn1

@@ -12,9 +12,10 @@ import "./applets/notes.tsx";
 import "./applets/pictures.tsx";
 import { request } from "./bridge.ts";
 import { closePackage, openPackage } from "./packages.ts";
+import "./phone/apps.ts";
 import { serve } from "./system.ts";
-import { openTerminal } from "./term/store.ts";
-import { current, find, focus, focused, setSlowMotion, WORKSPACES, windowsOn } from "./workspaces.ts";
+import { closeTerminal, openTerminal } from "./term/store.ts";
+import { closeWindow, current, find, focus, focused, setSlowMotion, WORKSPACES, windowsOn, type Win } from "./workspaces.ts";
 
 export function openWindow(name: string): boolean {
   if (name === "terminal") openTerminal();
@@ -25,12 +26,20 @@ export function openWindow(name: string): boolean {
   return true;
 }
 
+/** Closes a window, and what runs in it ends. */
+export function endWindow(w: Win) {
+  if (w.kind === "terminal") closeTerminal(w.sid);
+  else if (w.kind === "app") closePackage(w.app);
+  else closeWindow(w.id);
+}
+
 /** A package from the daemon's list by its file, its file's stem or its name
  *  (`pocket.window open youtube`); the menu's Apps rows open the same way. */
 function openPackageNamed(name: string) {
   const wanted = name.toLowerCase();
   void request<{ id: string; name: string; applet?: string; aux?: boolean; appletSurface?: boolean; pad?: boolean; hover?: boolean }[]>({ method: "apps" }).then((apps) => {
-    const app = apps.find((a) => {
+    // the f9900's own apps are in the list too, and it has a Weather of its own
+    const app = apps.filter((a) => a.applet).find((a) => {
       const id = a.id.toLowerCase();
       return id === wanted || id === `${wanted}.pkb` || a.name.toLowerCase() === wanted;
     });

@@ -26,6 +26,8 @@ export interface KeySink {
   hint?: () => string;
   /** the close button beside the hint */
   close?(): void;
+  /** the f9900's sym key, tapped by itself */
+  sym?(): void;
 }
 
 /** The sink that takes nothing: a pointer app, an empty workspace. */

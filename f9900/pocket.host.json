@@ -1,0 +1,67 @@
+{
+  "format": "pocket-host/2",
+  "id": "f9900",
+  "platform": "linux",
+  "form": "takeover",
+  "cadences": [
+    60
+  ],
+  "display": {
+    "logicalViewports": [
+      [
+        360,
+        270
+      ]
+    ],
+    "presentations": [
+      "native"
+    ],
+    "rasterDensity": 2,
+    "animation": "composited",
+    "auxiliary": {
+      "logicalViewports": [
+        [
+          640,
+          360
+        ]
+      ],
+      "presentations": [
+        "native"
+      ],
+      "rasterDensity": 2
+    }
+  },
+  "panel": {
+    "primary": [
+      720,
+      540
+    ],
+    "auxiliary": [
+      1280,
+      720
+    ]
+  },
+  "capabilities": [
+    "display.auxiliary",
+    "input.buttons",
+    "input.text",
+    "input.touch.auxiliary",
+    "media.playback",
+    "net.http",
+    "runtime.worker",
+    "system.wifi",
+    "text.glyphs.baked"
+  ],
+  "worker": {
+    "nodes": {
+      "http": 1
+    },
+    "channels": {
+      "recordBytes": 16384,
+      "capacity": 64
+    },
+    "http": {
+      "responseBytes": 4194304
+    }
+  }
+}

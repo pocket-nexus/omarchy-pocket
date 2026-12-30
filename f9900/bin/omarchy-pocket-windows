@@ -1,0 +1,24 @@
+#!/bin/bash
+# The phone's open apps, for the menu's Open Apps (host/src/toplevels.rs).
+#
+#   omarchy-pocket-windows rows                    menu rows: label, command
+#   omarchy-pocket-windows any                     whether an app is open
+#   omarchy-pocket-windows "focus ID"|"close ID"   what a row does
+host=$(dirname "$(dirname "$(readlink -f "$0")")")/f9900-omarchy
+# the app's own name from its desktop file; none for one without
+name() {
+  local dir
+  for dir in "$HOME/.local/share/applications" "$HOME/.local/share/flatpak/exports/share/applications" /var/lib/flatpak/exports/share/applications /usr/share/applications; do
+    [[ -r $dir/$1.desktop ]] && { sed -n 's/^Name=//p;' "$dir/$1.desktop" | head -1; return; }
+  done
+}
+case $1 in
+  rows)
+    "$host" --windows list | while IFS=$'\t' read -r id title; do
+      # an app's second window goes by its title
+      label=; [[ $id == *:0 ]] && label=$(name "${id%:*}")
+      printf '%s\t%s\n' "${label:-$title}" "focus $id" "Close ${label:-$title}" "close $id"
+    done ;;
+  any) exec "$host" --windows any ;;
+  *) read -r command id <<<"$*"; exec "$host" --windows "$command" "$id" ;;
+esac

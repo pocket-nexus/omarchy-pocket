@@ -10,6 +10,8 @@ Omarchy Pocket is a Linux desktop shrunk to a handheld: a terminal, a coding age
 
 The ClockworkPi uConsole has one screen, a keyboard, a trackball with two mouse buttons and no shoulders: the stage takes the panel, its keyboard and trackball take the deck's place, and START is SUPER as the Windows key is on a laptop: tapped, Omarchy's menu; held, SUPER for the other thumb's control, and nothing stays on after it ([clockwork-uconsole.md](clockwork-uconsole.md)).
 
+The f9900 phone has one touch panel and a letter keyboard: a finger on the stage does what the uConsole's ball does, where it lands, and the Phone key is SUPER as START is there ([f9900/README.md](../f9900/README.md)).
+
 ## The deck's layouts
 
 | Layout | What it is | The rule picks it for |

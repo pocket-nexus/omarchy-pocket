@@ -17,8 +17,7 @@
 // area, every window inset GAP_IN, so neighbours sit 2 * GAP_IN apart.
 
 export { STAGE_H, STAGE_W } from "./screen.ts";
-import { STAGE_H, STAGE_W } from "./screen.ts";
-export const BAR_H = 18;
+import { BAR_H, STAGE_H, STAGE_W } from "./screen.ts";
 export const GAP_OUT = 6;
 export const GAP_IN = 3;
 export const BORDER = 2;

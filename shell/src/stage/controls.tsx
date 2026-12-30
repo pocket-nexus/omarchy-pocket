@@ -13,9 +13,9 @@
 import { createEffect, For, on, Show } from "solid-js";
 import { BTN } from "@pocketjs/framework/input";
 import { Text, View, type NodeMirror } from "@pocketjs/framework/components";
-import { chordFor, glyphFor, type Glyph, type Layer } from "../chords.ts";
+import { chordFor, glyphFor, type Action, type Glyph, type Layer } from "../chords.ts";
 import { glide } from "../motion.ts";
-import { legendShown } from "../super.ts";
+import { legendShown, superLayer } from "../super.ts";
 import { color } from "../theme.ts";
 import { layout } from "../workspaces.ts";
 import { STAGE_H, STAGE_W } from "../screen.ts";
@@ -108,6 +108,41 @@ export function Controls() {
         <Text class="absolute left-[8] font-mono text-xs leading-[14]" style={{ insetT: ROW2 - TOP, width: 170, textColor: color("dark_foreground") }}>{n().left}</Text>
         <Text class="absolute text-center font-mono text-xs leading-[14]" style={{ insetL: at(0.648) - 80, insetT: ROW2 - TOP, width: 160, textColor: color("dark_foreground") }}>{n().middle}</Text>
       </Show>
+    </View>
+  );
+}
+
+/** The f9900's legend while its Phone key has been held a moment: SUPER's
+ *  keys on the keyboard right under the panel, each with what it does. */
+const PHONE_KEYS: { key: string; action: Action; word?: string }[] = [
+  { key: "\u{f0311}", action: "terminal" },
+  { key: "\u{f1050}", action: "menu", word: "Menu" },
+  { key: "W", action: "close" },
+  { key: "F", action: "fullscreen" },
+  { key: "J", action: "split" },
+  { key: "L", action: "layout" },
+  { key: "\u{f0141}\u{f0142}", action: "focus.left" },
+  { key: "\u{f0312}", action: "ws.next", word: "Next" },
+  { key: "K", action: "keys" },
+];
+const PHONE_COL = Math.floor(STAGE_W / 3);
+const PHONE_H = 72;
+
+export function PhoneControls() {
+  let node: NodeMirror | undefined;
+  const shown = () => legendShown() === "window" && superLayer() !== "plain";
+  createEffect(on(shown, (s) => glide(node, "opacity", s ? 1 : 0, s ? 120 : 160), { defer: true }));
+  return (
+    <View class="absolute left-0" style={{ insetT: STAGE_H - PHONE_H, width: STAGE_W, height: PHONE_H, bgColor: color("background", 0.94), opacity: 0 }} ref={(r: NodeMirror) => (node = r)}>
+      <View class="absolute left-0 top-0 h-[1]" style={{ width: STAGE_W, bgColor: color("accent") }} />
+      <For each={PHONE_KEYS}>
+        {(k, i) => (
+          <View class="absolute h-[18]" style={{ insetL: (i() % 3) * PHONE_COL + 14, insetT: 8 + Math.floor(i() / 3) * 20, width: PHONE_COL - 14 }}>
+            <Text class="absolute left-0 top-0 w-[28] font-mono text-sm leading-[18]" style={{ textColor: color("accent") }}>{k.key}</Text>
+            <Text class="absolute left-[30] top-0 font-mono text-sm leading-[18]" style={{ textColor: color("bright_foreground") }}>{k.word ?? glyphFor(k.action, layout()).word}</Text>
+          </View>
+        )}
+      </For>
     </View>
   );
 }

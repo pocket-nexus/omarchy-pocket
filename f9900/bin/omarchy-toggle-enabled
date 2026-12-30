@@ -1,0 +1,3 @@
+#!/bin/bash
+# Whether one of Omarchy's toggles is on: omarchy-toggle-enabled <flag>
+[[ -n $1 && -f $HOME/.local/state/omarchy/toggles/$1 ]]
