@@ -478,15 +478,25 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         let mut top = changed_top || forced || again.0;
         let mut bottom = changed_bottom || forced || again.1;
         again = (changed_top || forced, changed_bottom || forced);
+        // what the shell asked to the front this tick has its picture first: its
+        // own window's, or the bar's over an app
+        #[cfg(all(target_os = "linux", feature = "wayland"))]
+        let raising = match window.as_ref().and_then(|w| w.borrow().raising()) {
+            Some((window::Raising::Shell, ready)) => (ready, false),
+            Some((window::Raising::App, ready)) => (false, ready),
+            None => (false, false),
+        };
+        #[cfg(not(all(target_os = "linux", feature = "wayland")))]
+        let raising = (false, false);
         if let Some((present, seen_again, bar_ready, bar_new)) = turn {
             // one window: nothing shows the auxiliary surface, and no flip needs a second
             (again, bottom) = ((false, false), false);
             owed |= changed_top || forced || seen_again;
             // a screenshot is drawn with the screen off too
-            top = owed && (present || readback);
+            top = owed && (present || readback || raising == (true, false));
             owed &= !top;
             bar_owed |= changed_top || bar_new;
-            let bar = bar_owed && bar_ready;
+            let bar = bar_owed && (bar_ready || raising == (false, true));
             bar_owed &= !bar;
             #[cfg(all(target_os = "linux", feature = "wayland"))]
             gpu::draw(bar, top);
@@ -527,6 +537,10 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
         } else {
             runtime.skip_presentation().map_err(error)?;
         }
+        #[cfg(all(target_os = "linux", feature = "wayland"))]
+        if let Some(window) = &window {
+            window.borrow_mut().bring();
+        }
         if let (Some(t), Some(started), Some(advanced), Some(drawn)) = (timing.as_mut(), started, advanced, drawn) {
             t.record(started, advanced, drawn, changed || (forced && turn.is_none()));
         }
@@ -542,7 +556,7 @@ fn run_package(options: &Options, profile: &Profile, path: &PathBuf) -> Result<(
 #[cfg(all(target_os = "linux", feature = "wayland"))]
 fn attach_window(runtime: &mut Runtime, profile: &Profile) -> Result<(compositor::Compositor, window::SharedWindow), Box<dyn Error>> {
     let seat: f9900::SharedSeat = Default::default();
-    let window = std::rc::Rc::new(std::cell::RefCell::new(window::Window::open(profile.density, profile.viewport[0], 60, seat.clone())?));
+    let window = std::rc::Rc::new(std::cell::RefCell::new(window::Window::open(profile.density, profile.viewport, 60, seat.clone())?));
     let (renderer, displays, compositor) = gpu::open(window.clone(), profile.viewport, profile.auxiliary.unwrap())?;
     let renderer = runtime.add_renderer(renderer).map_err(error)?;
     for display in displays {

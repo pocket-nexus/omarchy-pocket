@@ -1,11 +1,13 @@
-//! Omarchy's bar over the phone's own apps. While one is in front, the top of
-//! the shell's frame is shown a second time, on a layer-shell surface above
-//! the app: the same picture at the same place, so a finger on it is a finger
-//! on the shell's bar. The shell then brings itself to the front, with whatever
+//! Omarchy's bar over the phone's own apps. The top of the shell's frame is
+//! shown a second time, on a layer-shell surface above the app in front: the
+//! same picture at the same place, so a finger on it is a finger on the
+//! shell's bar. The surface is always there, under the shell's own window while
+//! that is in front (a full-screen window covers its layer), so an app never
+//! shows without it. The shell then brings itself to the front, with whatever
 //! the bar opened, or another workspace's app. Phosh's own bar lies out of
 //! sight under the apps, which start below this one (f9900/phosh/omarchy-phosh.c).
 use super::Events;
-use std::{fs::File, io, os::fd::{AsFd, FromRawFd}, os::unix::fs::FileExt, time::Instant};
+use std::{fs::File, io, os::fd::{AsFd, FromRawFd}, os::unix::fs::FileExt, time::{Duration, Instant}};
 use wayland_client::{
     delegate_noop,
     globals::GlobalList,
@@ -21,11 +23,17 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 /// BAR in f9900/phosh/omarchy-phosh.c.
 pub const HEIGHT: u32 = 26;
 
+/// How often the bar takes a new picture while the shell's window covers it:
+/// an app that opens by itself comes under one no older than this.
+const COVERED: Duration = Duration::from_millis(300);
+
 /// What the compositor and the fingers said about the bar.
 #[derive(Default)]
 pub struct State {
     pub surface: Option<WlSurface>,
     configured: bool,
+    /// the display it was on went
+    closed: bool,
     /// the compositor reads this buffer
     busy: [bool; 2],
     /// when a picture was given that the display has not shown yet
@@ -60,8 +68,8 @@ pub struct Bar {
     memory: File,
     buffers: [WlBuffer; 2],
     shown: Option<(WlSurface, LayerSurface)>,
-    /// it has a picture since it came up
-    drawn: bool,
+    /// when it last took a picture, since it came up
+    drawn: Option<Instant>,
     row: Vec<u8>,
 }
 
@@ -82,37 +90,46 @@ impl Bar {
         let pool = shm.create_pool(memory.as_fd(), bytes as i32 * 2, qh, ());
         let buffers = [0, 1].map(|i| pool.create_buffer(bytes as i32 * i as i32, size[0] as i32, size[1] as i32, size[0] as i32 * 4, wl_shm::Format::Xrgb8888, qh, i));
         pool.destroy();
-        Ok(Some(Self { compositor, shell, size, memory, buffers, shown: None, drawn: false, row: Vec::new() }))
+        Ok(Some(Self { compositor, shell, size, memory, buffers, shown: None, drawn: None, row: Vec::new() }))
     }
 
-    /// Puts the bar up over an app, or takes it down.
-    pub(super) fn show(&mut self, wanted: bool, state: &mut State, qh: &QueueHandle<Events>) {
-        if wanted == self.shown.is_some() {
-            return;
+    /// Puts the bar up, if it is not.
+    pub(super) fn show(&mut self, state: &mut State, qh: &QueueHandle<Events>) {
+        if std::mem::take(&mut state.closed) {
+            if let Some((surface, layer)) = self.shown.take() {
+                layer.destroy();
+                surface.destroy();
+                (state.surface, state.configured, state.given) = (None, false, None);
+                state.cancel();
+            }
         }
-        if let Some((surface, layer)) = self.shown.take() {
-            layer.destroy();
-            surface.destroy();
-            (state.surface, state.configured, state.given) = (None, false, None);
-            state.cancel();
+        if self.shown.is_some() {
             return;
         }
         let surface = self.compositor.create_surface(qh, ());
         let layer = self.shell.get_layer_surface(&surface, None, Layer::Top, "omarchy bar".into(), qh, ());
-        layer.set_size(0, self.size[1]);
-        layer.set_anchor(Anchor::Top | Anchor::Left | Anchor::Right);
+        // Not anchored to the right edge too: at the edge of a layer surface that
+        // spans the screen phoc keeps a touch from the full-screen window.
+        layer.set_size(self.size[0], self.size[1]);
+        layer.set_anchor(Anchor::Top | Anchor::Left);
         // the screen's own top edge, whatever else keeps room there
         layer.set_exclusive_zone(-1);
         surface.commit();
         (state.surface, state.configured) = (Some(surface.clone()), false);
         self.shown = Some((surface, layer));
-        self.drawn = false;
+        self.drawn = None;
+    }
+
+    /// Whether the bar can take a picture.
+    pub(super) fn ready(&self, state: &State) -> bool {
+        self.shown.is_some() && state.configured && state.busy.contains(&false)
     }
 
     /// Whether the bar takes a picture now, and whether it still has none.
-    pub(super) fn due(&self, state: &State) -> (bool, bool) {
-        let up = self.shown.is_some() && state.configured;
-        (up && state.given.is_none() && state.busy.contains(&false), up && !self.drawn)
+    /// `seen`: over an app, not under the shell's window.
+    pub(super) fn due(&self, state: &State, seen: bool) -> (bool, bool) {
+        let soon = !seen && self.drawn.is_some_and(|at| at.elapsed() < COVERED);
+        (self.ready(state) && state.given.is_none() && !soon, self.shown.is_some() && state.configured && self.drawn.is_none())
     }
 
     /// The bar is up and the display shows it: not so with the screen off.
@@ -139,7 +156,7 @@ impl Bar {
         surface.commit();
         state.busy[free] = true;
         state.given = Some(Instant::now());
-        self.drawn = true;
+        self.drawn = Some(Instant::now());
         Ok(())
     }
 }
@@ -170,11 +187,14 @@ impl Dispatch<WlBuffer, usize> for Events {
 
 impl Dispatch<LayerSurface, ()> for Events {
     fn event(state: &mut Self, layer: &LayerSurface, event: layer_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        // `Closed` comes when the display goes; the surface goes with the next turn to the shell
-        if let layer_surface::Event::Configure { serial, .. } = event {
-            layer.ack_configure(serial);
-            state.bar.configured = true;
-            state.woken = true;
+        match event {
+            layer_surface::Event::Configure { serial, .. } => {
+                layer.ack_configure(serial);
+                state.bar.configured = true;
+                state.woken = true;
+            }
+            layer_surface::Event::Closed => state.bar.closed = true,
+            _ => {}
         }
     }
 }

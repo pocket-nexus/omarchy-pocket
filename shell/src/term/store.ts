@@ -105,6 +105,11 @@ export function resizeTerminal(sid: number, cols: number, rows: number) {
   void request({ method: "termResize", sid, cols, rows });
 }
 
+/** Scrolls a session's window by `rows`, towards what came before when positive; `end` when it goes no further. */
+export function scrollTerminal(sid: number, rows: number, col: number, row: number, end: () => void) {
+  request<boolean>({ method: "termScroll", sid, rows, col, row }).then((moved) => moved || end(), end);
+}
+
 onEvent((event) => {
   switch (event.event) {
     case "termOpened":

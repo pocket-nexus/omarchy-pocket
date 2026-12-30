@@ -12,11 +12,12 @@ The phone's own shell (Phosh on phoc) **runs underneath**, out of sight. It keep
 | Phone key, held with a letter | commands for windows and workspaces; Phone + K lists them |
 | Tap on an empty workspace, or on the mark at the top left | the menu |
 | Pull down from the bar | the panel of the indicator there, or the menu |
-| Drag in a list | scrolls it |
+| Drag in a list | scrolls it; a flick goes on until it runs out or a finger lands |
+| Drag up or down on a terminal | scrolls back to earlier output (about 1,000 lines); typing goes to the end again |
 | Swipe sideways | the next workspace |
 | Back | up one level, or closes the panel |
 
-The phone's own apps open under Omarchy's bar and **stay on the workspace they opened on**. Tap another number to leave an app, and its number to come back to it: a workspace shows again what was in front on it, an app or a terminal. The number of the workspace shown goes to the next app there. Any other tap on the bar brings Omarchy to the front, with the panel or menu it opens; so does a swipe up from the bottom edge. Closing that panel or menu brings the app back. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
+The phone's own apps open under Omarchy's bar and **stay on the workspace they opened on**. Tap another number to leave an app, and its number to come back to it: a workspace shows again what was in front on it, an app or a terminal. The number of the workspace shown goes to the next app there. The other numbers work with a menu or panel open too. Any other tap on the bar brings Omarchy to the front, with the panel or menu it opens; so does a swipe up from the bottom edge. Closing that panel or menu brings the app back. Open Apps in the menu switches to an app or closes it. Notifications in the menu pulls the phone's panel down.
 
 These keys work over an app too:
 
@@ -59,7 +60,7 @@ The build needs zig and cargo-zigbuild, ImageMagick and xz. `install` copies onl
 
 `50-omarchy.conf` has the user's service manager start Phosh through `f9900/phosh/omarchy-phosh`, which adds three things:
 
-- **The library** `omarchy-phosh.c`. Whatever opens Phosh's home (a swipe up, the last app closing) folds it again and brings Omarchy to the front. While Omarchy runs, Phosh's top bar lies under everything and keeps Omarchy's bar free above the apps; it comes up only for Notifications. While Omarchy is in front, the bar at the bottom lies under it too, or a touch at the screen's edge would draw it over Omarchy. Over an app it is there to swipe up from, but shows no line and takes no room. The library follows the swipes on both bars itself. The compositor, phoc 0.47, reads freed memory when a finger leaves a bar fast without having dragged it, and one short, slanted swipe ended the whole session. While an app is in front, the library asks the compositor for the keys above and passes them to Omarchy's shell. It also opens apps for the menu, through Phosh's own launcher: an app started from outside may not bring its window to the front, so one already open would stay behind Omarchy.
+- **The library** `omarchy-phosh.c`. Whatever opens Phosh's home (a swipe up, the last app closing) folds it again and brings Omarchy to the front. While Omarchy runs, Phosh's top bar lies in the lowest layer and keeps Omarchy's bar free above the apps; it comes up only for Notifications. In the lowest layer it takes no room from Phosh's home, which changes layers with every switch: resized each time, its wallpaper shone through the app for a moment. While Omarchy is in front, the bar at the bottom lies under it too, or a touch at the screen's edge would draw it over Omarchy. Over an app it is there to swipe up from, but shows no line and takes no room. The library follows the swipes on both bars itself. The compositor, phoc 0.47, reads freed memory when a finger leaves a bar fast without having dragged it, and one short, slanted swipe ended the whole session. While an app is in front, the library asks the compositor for the keys above and passes them to Omarchy's shell. It also opens apps for the menu, through Phosh's own launcher: an app started from outside may not bring its window to the front, so one already open would stay behind Omarchy.
 - **The lock screen** `lockscreen.ui`, laid out as Omarchy's. It has every id and handler of Phosh 0.49's own, so the password check is Phosh's.
 - **The colours** of the current theme (`daemon/phosh-style.ts`), which change with it. Notifications, the volume display, loading screens, prompts, the power menu, the phone's panel and the quick launcher (ALT + Space) wear them too; a `~/.config/fuzzel/fuzzel.ini` of your own is left alone.
 
@@ -70,7 +71,7 @@ A Phosh that cannot start is a phone without a lock. So the starter goes back to
 - **Display and input**: `host/src/window.rs`, `gpu_wayland.rs` and `f9900.rs` (feature `wayland`) replace KMS and evdev. The shell ticks at 60 Hz while something moves, 10 Hz after eight idle seconds, and 2 Hz while the screen is off. Behind an app it ticks at 10 Hz, for the bar.
 - **Daemon**: `daemon/f9900.ts` reads sound through `pactl`, brightness from gnome-settings-daemon and the signal from ModemManager (read only).
 - **Menu**: `shell/src/phone-menu.ts` keeps the rows that work here. Omarchy's Install, Remove and Update need pacman, and its Hyprland settings need Hyprland.
-- **Bar over apps**: `host/src/window/bar.rs`. An app covers Omarchy's window, so the host shows the top of its picture once more, in a layer above the apps.
+- **Bar over apps**: `host/src/window/bar.rs`. An app covers Omarchy's window, so the host shows the top of its picture once more, in a layer above the apps. That bar is always there, under Omarchy's window while it is in front, and gets its picture before an app comes forward; so does Omarchy's window before it does. A switch shows no frame in between.
 - **Apps on workspaces**: `host/src/window/apps.rs` follows the phone's windows, and `shell/src/phone-apps.ts` gives each app its workspace. The apps and terminals still open after a restart of Omarchy come back to theirs (`places.json` in the runtime directory).
 - **Open apps**: `host/src/toplevels.rs` lists, focuses and closes the phone's windows (`f9900-omarchy --windows`).
 - **Screenshot**: a picture of the whole screen, an app included, through `f9900-screencopy` of this phone; without that tool, of Omarchy alone.

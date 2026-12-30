@@ -55,6 +55,9 @@ export type Request =
   | { id: number; method: "termClose"; sid: number }
   /** the session's grid, at most TERM_COLS x TERM_ROWS */
   | { id: number; method: "termResize"; sid: number; cols: number; rows: number }
+  /** A finger scrolls the session by `rows`, towards what came before when
+   *  positive; `col`, `row`: the cell under it. Replies whether that moved it. */
+  | { id: number; method: "termScroll"; sid: number; rows: number; col: number; row: number }
   /** The open sessions; each also sends a full snapshot as `termRows`. */
   | { id: number; method: "termList" }
   /** Runs a notification's command (action -1) or one of its actions, and closes it. */

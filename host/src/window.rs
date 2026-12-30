@@ -4,7 +4,9 @@
 //! opened from the shell takes the front, under the shell's bar (window/bar.rs),
 //! until it closes or the bar is touched. phoc ends a
 //! window's full screen when another takes the focus, so the window asks for
-//! it again whenever it is the active one.
+//! it again whenever it is the active one. It keeps its place and size all the
+//! while (`set_min_size`), and what is brought to the front has its picture
+//! first (`bring`): a switch shows nothing in between.
 //!
 //! The run loop's clock is here too (`Window::next`): it waits for the
 //! display to take the last frame, for input, or for the next tick's time,
@@ -111,6 +113,15 @@ pub struct Turn {
     pub bar_new: bool,
 }
 
+/// What a window about to come to the front needs drawn before.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Raising {
+    /// the shell's: the whole frame
+    Shell,
+    /// an app's: the bar over it
+    App,
+}
+
 pub struct Window {
     connection: Connection,
     queue: EventQueue<Events>,
@@ -118,6 +129,8 @@ pub struct Window {
     surface: WlSurface,
     wl_seat: WlSeat,
     bar: Option<Bar>,
+    /// asked to the front: an app's number, or 0
+    raising: Option<u32>,
     pace: Pace,
     hidden: bool,
     /// OMARCHY_POCKET_AWAKE=1: full rate with the screen off too, to test and measure over ssh
@@ -128,7 +141,7 @@ pub type SharedWindow = Rc<RefCell<Window>>;
 
 impl Window {
     /// Opens the window and waits for the compositor to place it.
-    pub fn open(density: u32, width: u32, hz: u32, seat: SharedSeat) -> io::Result<Self> {
+    pub fn open(density: u32, [width, height]: [u32; 2], hz: u32, seat: SharedSeat) -> io::Result<Self> {
         // used, or the compiler leaves it out
         CLEAR.with(|room| std::hint::black_box(room as *const Clear));
         let failed = |what: &str, e: &dyn std::fmt::Display| io::Error::other(format!("{what}: {e}"));
@@ -147,6 +160,10 @@ impl Window {
         toplevel.set_app_id(APP_ID.into());
         toplevel.set_title("Omarchy Pocket".into());
         toplevel.set_fullscreen(None);
+        // Behind an app phoc gives it the room under the bar, and moves it there
+        // and back with its next frame: the old picture showed out of place. A
+        // window that takes no less than the screen stays where it is.
+        toplevel.set_min_size(width as i32, height as i32);
         surface.commit();
         let mut events = Events {
             open: true,
@@ -171,7 +188,7 @@ impl Window {
         while !events.configured {
             queue.blocking_dispatch(&mut events).map_err(|e| failed("the phone's display", &e))?;
         }
-        Ok(Self { connection, queue, events, surface, wl_seat, bar, pace: Pace::new(hz, Instant::now()), hidden: false, awake: std::env::var_os("OMARCHY_POCKET_AWAKE").is_some() })
+        Ok(Self { connection, queue, events, surface, wl_seat, bar, raising: None, pace: Pace::new(hz, Instant::now()), hidden: false, awake: std::env::var_os("OMARCHY_POCKET_AWAKE").is_some() })
     }
 
     /// libwayland's `wl_display`, for EGL.
@@ -211,8 +228,10 @@ impl Window {
         // phoc calls every window of a phone active: only full screen tells
         let covered = self.events.configured && !self.events.fullscreen;
         let Some(bar) = &mut self.bar else { return (false, false) };
-        bar.show(covered, &mut self.events.bar, &self.queue.handle());
-        let due = bar.due(&self.events.bar);
+        if self.events.configured {
+            bar.show(&mut self.events.bar, &self.queue.handle());
+        }
+        let due = bar.due(&self.events.bar, covered);
         // the shell says what a touch on the bar brings to the front; should it not, itself
         if covered && self.events.bar.touched.is_some_and(|at| at.elapsed() >= ANSWER) {
             self.raise(0);
@@ -220,9 +239,25 @@ impl Window {
         due
     }
 
-    /// Brings one of the phone's apps to the front, or the shell (0).
+    /// Brings one of the phone's apps to the front, or the shell (0), once this
+    /// tick's picture of it is given (`raising`, `bring`).
     pub fn raise(&mut self, id: u32) {
         self.events.bar.touched = None;
+        self.raising = Some(id);
+    }
+
+    /// What is asked to the front, and whether its picture can be given now.
+    pub fn raising(&self) -> Option<(Raising, bool)> {
+        self.raising.map(|id| match id {
+            0 => (Raising::Shell, true),
+            _ => (Raising::App, self.bar.as_ref().is_some_and(|bar| bar.ready(&self.events.bar))),
+        })
+    }
+
+    /// Asks the desktop for what `raise` named: after its picture on the same
+    /// connection, so the desktop has that first.
+    pub fn bring(&mut self) {
+        let Some(id) = self.raising.take() else { return };
         self.events.apps.raise(id, &self.wl_seat);
         // the whole screen too, also where the window had the focus all along
         if let (0, false, Some(toplevel)) = (id, self.events.fullscreen, &self.events.toplevel) {

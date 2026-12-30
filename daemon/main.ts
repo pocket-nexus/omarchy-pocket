@@ -367,6 +367,9 @@ async function handle(socket: Socket<Peer>, request: Request) {
         terminals.get(request.sid).resize(request.cols, request.rows);
         result = null;
         break;
+      case "termScroll":
+        result = terminals.get(request.sid).scroll(request.rows, request.col, request.row);
+        break;
       case "termList":
         result = terminals.list();
         for (const { sid } of terminals.list()) terminals.get(sid).attach();

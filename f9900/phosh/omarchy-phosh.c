@@ -172,7 +172,7 @@ static int number(Object object, const char *property) {
 
 // ---- where Phosh's bars are -------------------------------------------------
 
-enum { LAYER_BOTTOM = 1, LAYER_TOP = 2, LAYER_OVERLAY = 3 };
+enum { LAYER_BACKGROUND = 0, LAYER_BOTTOM = 1, LAYER_TOP = 2, LAYER_OVERLAY = 3 };
 
 static void commit(Object widget) {
   Object window = gtk_widget_get_window(widget);
@@ -183,7 +183,7 @@ static void commit(Object widget) {
 static void put(Object surface, int layer, bool ours) {
   // over the lock Phosh has them in the overlay layer, and there they stay
   int now = number(surface, "layer");
-  if (now == layer || now < LAYER_BOTTOM || (now == LAYER_OVERLAY && (!ours || locked()))) return;
+  if (now == layer || now < LAYER_BACKGROUND || (now == LAYER_OVERLAY && (!ours || locked()))) return;
   g_object_set(surface, "layer", layer, NULL);
   commit(surface);
 }
@@ -202,10 +202,15 @@ static void take_keys(bool take);
 static int arrange(void *_) {
   arrange_idle = 0;
   bool front = omarchy && latest == omarchy;
+  // The home screen goes under Omarchy and over an app, with every switch. The
+  // compositor gives the layers their room from the top one down: with the panel,
+  // which keeps the bar's free, in the lowest, the home screen has the whole
+  // display in both places. Resized each time, Phosh slid it, and its wallpaper
+  // shone through the app.
   for (int i = 0; i < SURFACES; i++) {
     if (!surfaces[i]) continue;
     bool panel = i == PANEL || i == PANEL_BACK;
-    int layer = panel ? (pulled ? LAYER_OVERLAY : omarchy ? LAYER_BOTTOM : LAYER_TOP) : front ? LAYER_BOTTOM : LAYER_TOP;
+    int layer = panel ? (pulled ? LAYER_OVERLAY : omarchy ? LAYER_BACKGROUND : LAYER_TOP) : front ? LAYER_BOTTOM : LAYER_TOP;
     put(surfaces[i], layer, panel && raised);
   }
   raised = pulled;
